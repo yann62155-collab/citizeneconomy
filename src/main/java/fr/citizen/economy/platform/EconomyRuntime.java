@@ -91,6 +91,15 @@ public final class EconomyRuntime {
     public static EconomyRuntime current() { return current; }
 
     public ExecutorService executor() { return executor; }
+    public Database db() { return db; }
+
+    /** Relit tout de suite le recensement (ex. apres un changement de personnage) au lieu d'attendre 5 s. */
+    public void refreshCensusNow() {
+        executor.execute(() -> {
+            try { refreshCensus(); }
+            catch (Throwable t) { CitizenEconomy.LOGGER.error("Recensement", t); }
+        });
+    }
     public UiService ui() { return ui; }
     public Economy economy() { return economy; }
 
