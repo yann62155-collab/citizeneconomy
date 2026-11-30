@@ -43,6 +43,12 @@ public final class PayrollManager {
                     if (r.replayed()) already++;
                     else { paid++; Records.notify(c, player, "SALARY_PAID", "Salaire de la couronne reçu : " + salary + " PO.", now); }
                 } catch (EconomyException e) {
+                    if (e.code().equals("BASIC_LIMIT")) {
+                        unpaid++;
+                        Records.notify(c, player, "SALARY_UNPAID", "Salaire de la couronne non versé : votre compte basique est plein (" + SavingsManager.BASIC_LIMIT
+                                + " PO). Demandez un compte Premium à la banque.", now);
+                        continue;
+                    }
                     if (!e.code().equals("INSUFFICIENT_FUNDS")) throw e;
                     unpaid++;
                     Records.notify(c, player, "SALARY_UNPAID", "Salaire de la couronne impayé : la trésorerie royale est insuffisante.", now);
@@ -72,6 +78,13 @@ public final class PayrollManager {
                         Records.notify(c, m.player(), "SALARY_PAID", "Salaire reçu de « " + co.name() + " » : " + m.salary() + " PO.", now);
                     }
                 } catch (EconomyException e) {
+                    if (e.code().equals("BASIC_LIMIT")) {
+                        unpaid++;
+                        unpaidNames.add(m.name() + " (compte plein)");
+                        Records.notify(c, m.player(), "SALARY_UNPAID", "Salaire de " + m.salary() + " PO non versé par « " + co.name()
+                                + " » : votre compte basique est plein (" + SavingsManager.BASIC_LIMIT + " PO). Demandez un compte Premium à la banque.", now);
+                        continue;
+                    }
                     if (!e.code().equals("INSUFFICIENT_FUNDS")) throw e;
                     unpaid++;
                     unpaidNames.add(m.name());

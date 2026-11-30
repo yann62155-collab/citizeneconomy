@@ -26,6 +26,7 @@ public final class Economy {
     public final BuybackManager buybacks;
     public final AccountingManager accounting;
     public final ChestManager chests;
+    public final SavingsManager savings;
     public final EconomyScheduler scheduler;
 
     public Economy(Database db, Consumer<String> log) {
@@ -49,6 +50,7 @@ public final class Economy {
         buybacks = new BuybackManager(db);
         accounting = new AccountingManager(db);
         chests = new ChestManager(db);
-        scheduler = new EconomyScheduler(db, tax, payroll, invoices, notifications, System::currentTimeMillis, log);
+        savings = new SavingsManager(db);
+        scheduler = new EconomyScheduler(db, tax, payroll, invoices, notifications, savings, System::currentTimeMillis, log);
     }
 }

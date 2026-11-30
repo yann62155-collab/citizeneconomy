@@ -15,7 +15,9 @@ public enum Permission {
     /** Stock : creer des produits, reapprovisionner, corriger. */
     MANAGE_STOCK(false),
     /** Comptabilite : journal, compte de resultat, bilan, ecritures manuelles. */
-    VIEW_ACCOUNTING(false);
+    VIEW_ACCOUNTING(false),
+    /** Banque : ouvrir des Livrets A et des comptes Premium aux joueurs. */
+    OPEN_ACCOUNTS(false);
 
     /** Reservee au gerant/proprietaire : ne peut jamais etre accordee a un simple employe. */
     public final boolean managerOnly;

@@ -23,19 +23,26 @@ public final class EconomyScheduler {
     private final PayrollManager payroll;
     private final InvoiceManager invoices;
     private final NotificationManager notifications;
+    private final SavingsManager savings;
     private final LongSupplier clock;
     private final Consumer<String> log;
 
     public EconomyScheduler(Database db, TaxManager tax, PayrollManager payroll, InvoiceManager invoices,
                             NotificationManager notifications, LongSupplier clock, Consumer<String> log) {
+        this(db, tax, payroll, invoices, notifications, null, clock, log);
+    }
+
+    public EconomyScheduler(Database db, TaxManager tax, PayrollManager payroll, InvoiceManager invoices,
+                            NotificationManager notifications, SavingsManager savings, LongSupplier clock, Consumer<String> log) {
         this.db = db; this.tax = tax; this.payroll = payroll; this.invoices = invoices;
-        this.notifications = notifications; this.clock = clock; this.log = log;
+        this.notifications = notifications; this.savings = savings; this.clock = clock; this.log = log;
     }
 
     /** Execute toutes les taches ; bloquant (a appeler depuis un thread de travail, jamais le thread serveur). */
     public void tick() {
         run("clôture fiscale", () -> tax.closePeriods().join());
         run("paie", this::payrollStep);
+        if (savings != null) run("intérêts du Livret A", () -> savings.accrue(clock.getAsLong()).join());
         run("factures en retard", () -> invoices.markOverdue().join());
         run("sauvegarde", this::backupStep);
     }

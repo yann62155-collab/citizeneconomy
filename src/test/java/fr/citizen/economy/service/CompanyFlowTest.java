@@ -90,7 +90,7 @@ class CompanyFlowTest {
         employees.setPermissions(manager, id, worker.id(), PermissionManager.ALL).join();
         Member w = employees.members(owner, id).join().stream().filter(m -> m.player().equals(worker.id())).findFirst().orElseThrow();
         assertEquals(Permission.PUBLISH_ANNOUNCEMENTS.bit() | Permission.VIEW_FINANCES.bit() | Permission.ISSUE_INVOICES.bit()
-                | Permission.CASHIER.bit() | Permission.MANAGE_STOCK.bit() | Permission.VIEW_ACCOUNTING.bit(), w.permissions());
+                | Permission.CASHIER.bit() | Permission.MANAGE_STOCK.bit() | Permission.VIEW_ACCOUNTING.bit() | Permission.OPEN_ACCOUNTS.bit(), w.permissions());
         assertEquals(2, employees.salaryHistory(owner, id, worker.id()).join().size());
     }
 
