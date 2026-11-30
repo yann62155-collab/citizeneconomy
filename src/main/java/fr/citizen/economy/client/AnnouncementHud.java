@@ -1,5 +1,6 @@
 package fr.citizen.economy.client;
 
+import com.mojang.blaze3d.systems.RenderSystem;
 import fr.citizen.economy.CitizenEconomy;
 import fr.citizen.economy.platform.AnnouncementHudPayload;
 import net.minecraft.ChatFormatting;
@@ -16,12 +17,20 @@ import net.neoforged.neoforge.client.event.RegisterGuiLayersEvent;
 import java.util.ArrayDeque;
 import java.util.List;
 
-/** Affichage temporaire (15 s) à gauche de l'écran : entreprise en tête, puis titre, puis texte. Les annonces se suivent. */
+import static fr.citizen.economy.client.Couleurs.*;
+
+/**
+ * Annonce publique d'entreprise (design system « Citizen HUD », composant AnnoncePublique) :
+ * cadre voile à gauche de l'écran pendant 15 s — entreprise en tête, filet, titre, texte complet,
+ * jauge de temps qui se vide. Entrée et sortie en glissant depuis la gauche. Les annonces se suivent.
+ */
 public final class AnnouncementHud {
     static final long DURATION_MS = 15_000L;
-    static final long FADE_MS = 700L;
-    static final int WIDTH = 170;
+    static final long SLIDE_MS = 400L;
+    static final int WIDTH = 130;
+    static final int PAD = 6;
     static final int MAX_QUEUE = 5;
+    static final int MAX_BODY_LINES = 14;
 
     private static final ArrayDeque<AnnouncementHudPayload> QUEUE = new ArrayDeque<>();
     private static AnnouncementHudPayload current;
@@ -52,41 +61,50 @@ public final class AnnouncementHud {
         Minecraft mc = Minecraft.getInstance();
         if (mc.options.hideGui) return;
         Font font = mc.font;
-        int inner = WIDTH - 14;
+        int inner = WIDTH - 2 * PAD;
         List<FormattedCharSequence> company = font.split(Component.literal(current.company()).withStyle(ChatFormatting.BOLD), inner);
-        List<FormattedCharSequence> title = font.split(Component.literal(current.title()).withStyle(ChatFormatting.BOLD), inner);
+        List<FormattedCharSequence> title = font.split(Component.literal(current.title()), inner);
         List<FormattedCharSequence> body = font.split(FormattedText.of(current.body()), inner);
         if (company.size() > 2) company = company.subList(0, 2);
         if (title.size() > 3) title = title.subList(0, 3);
-        if (body.size() > 9) body = body.subList(0, 9);
+        if (body.size() > MAX_BODY_LINES) body = body.subList(0, MAX_BODY_LINES);
 
         int lh = font.lineHeight + 1;
-        int h = 8 + company.size() * lh + 5 + title.size() * lh + 5 + body.size() * lh + 6;
-        int x = 6;
+        int h = PAD + company.size() * lh + 7 + title.size() * lh + 2 + body.size() * lh + 4 + 3 + PAD;
+
+        // Glisse depuis la gauche à l'entrée et à la sortie (8 px du bord une fois en place)
+        float slide = 1f;
+        if (age < SLIDE_MS) slide = age / (float) SLIDE_MS;
+        else if (age > DURATION_MS - SLIDE_MS) slide = (DURATION_MS - age) / (float) SLIDE_MS;
+        slide = Math.max(0f, Math.min(1f, slide));
+        float ease = 1f - (1f - slide) * (1f - slide);
+        int x = Math.round(-WIDTH + (WIDTH + 8) * ease);
         int y = Math.max(6, (g.guiHeight() - h) / 2);
 
-        float alpha = 1f;
-        if (age < FADE_MS) alpha = age / (float) FADE_MS;
-        else if (age > DURATION_MS - FADE_MS) alpha = (DURATION_MS - age) / (float) FADE_MS;
-        alpha = Math.max(0.05f, Math.min(1f, alpha));
-        int a = (int) (alpha * 255) << 24;
+        RenderSystem.enableBlend();
+        g.blitSprite(Sprites.CADRE_VOILE, x, y, WIDTH, h);
 
-        // fond noir, filet vieil or, barre rouge sombre
-        g.fill(x, y, x + WIDTH, y + h, (int) (alpha * 0xE0) << 24 | 0x120C0C);
-        g.fill(x, y, x + WIDTH, y + 1, a | 0xB8912F);
-        g.fill(x, y + h - 1, x + WIDTH, y + h, a | 0xB8912F);
-        g.fill(x, y, x + 1, y + h, a | 0xB8912F);
-        g.fill(x + WIDTH - 1, y, x + WIDTH, y + h, a | 0xB8912F);
-        g.fill(x + 1, y + 1, x + 4, y + h - 1, a | 0x7A1010);
-
-        int tx = x + 9;
-        int ty = y + 6;
-        for (FormattedCharSequence l : company) { g.drawString(font, l, tx, ty, a | 0xD4AF37, false); ty += lh; }
-        ty += 1;
-        g.fill(tx, ty, x + WIDTH - 7, ty + 1, a | 0x7A1010);
-        ty += 4;
-        for (FormattedCharSequence l : title) { g.drawString(font, l, tx, ty, a | 0xFFFFFF, false); ty += lh; }
+        int tx = x + PAD;
+        int ty = y + PAD;
+        for (FormattedCharSequence l : company) { g.drawString(font, l, tx, ty, OR_300, true); ty += lh; }
+        ty += 2;
+        g.fill(tx, ty, x + WIDTH - PAD, ty + 1, NUIT_600);   // filet
         ty += 5;
-        for (FormattedCharSequence l : body) { g.drawString(font, l, tx, ty, a | 0xE8DCC0, false); ty += lh; }
+        for (FormattedCharSequence l : title) { g.drawString(font, l, tx, ty, OR_300, true); ty += lh; }
+        ty += 2;
+        for (FormattedCharSequence l : body) { g.drawString(font, l, tx, ty, TEXTE_CLAIR, true); ty += lh; }
+
+        // Jauge de temps : 3 px, or, se vide en 15 s
+        int by = y + h - PAD - 3;
+        int bw = inner;
+        g.fill(tx, by, tx + bw, by + 3, NUIT_950);
+        float left = 1f - Math.min(1f, age / (float) DURATION_MS);
+        int fw = Math.round((bw - 2) * left);
+        if (fw > 0) {
+            g.fill(tx + 1, by + 1, tx + 1 + fw, by + 2, OR_500);
+            g.fill(tx + 1, by + 2, tx + 1 + fw, by + 3, OR_700);
+            g.fill(tx + 1, by, tx + 1 + fw, by + 1, OR_300);
+        }
+        RenderSystem.disableBlend();
     }
 }
