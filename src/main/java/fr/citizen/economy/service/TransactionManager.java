@@ -34,6 +34,7 @@ public final class TransactionManager {
         Optional<TxResult> replay = replay(c, r);
         if (replay.isPresent()) return replay.get();
 
+        checkBasicLimit(c, r.target(), r.amount());
         long now = System.currentTimeMillis();
         long srcAfter = debit(c, r.source(), r.amount(), now);
         long tgtAfter = credit(c, r.target(), r.amount(), now);
@@ -46,6 +47,15 @@ public final class TransactionManager {
         if (r.source().type() != AccountType.CASH) ledger(c, id, r.source(), -r.amount(), srcAfter, now);
         if (r.target().type() != AccountType.CASH) ledger(c, id, r.target(), r.amount(), tgtAfter, now);
         return new TxResult(id, r.txUuid(), srcAfter, tgtAfter, false);
+    }
+
+    /** Compte basique : plafond de 2000 PO (controle AVANT tout mouvement, pour ne jamais laisser une operation a moitie faite). */
+    private static void checkBasicLimit(Connection c, AccountRef target, long amount) throws SQLException {
+        if (target.type() != AccountType.PERSONAL) return;
+        Long current = Sql.one(c, "SELECT balance FROM personal_accounts WHERE player_uuid = ?", rs -> rs.getLong(1), target.id()).orElse(0L);
+        if (current + amount > SavingsManager.BASIC_LIMIT && !Sql.exists(c, "SELECT 1 FROM premium_accounts WHERE player_uuid = ?", target.id()))
+            throw new EconomyException("BASIC_LIMIT", "Limite du compte basique atteinte (" + SavingsManager.BASIC_LIMIT
+                    + " PO maximum) : le compte Premium n'a pas de limite, à demander à la banque.");
     }
 
     // ------------------------------------------------------------------ validation

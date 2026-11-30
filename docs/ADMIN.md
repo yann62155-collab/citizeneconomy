@@ -117,3 +117,13 @@ Un coffre ordinaire marqué au nom d'une entreprise : seuls ses membres (patron,
 - **Casser** : patron, gérants et admins seulement. Les explosions ne détruisent pas ces coffres. Un entonnoir ne peut pas être posé contre eux par un non-gérant.
 - Un licenciement ou une embauche prend effet en moins de 5 secondes (cache rafraîchi régulièrement).
 - **Limites** : un entonnoir posé par un membre, un piston ou un autre mod peut encore déplacer le contenu. Un coffre cassé laisse un coffre ordinaire (non lié) : redonnez-en un si besoin.
+
+## Banque : comptes basique / Premium et Livret A
+
+- **Compte basique** : gratuit et créé automatiquement pour tous. **Plafond 2 000 PO** : une entrée d'argent (dépôt, virement, salaire, paiement…) qui ferait dépasser 2 000 PO est **refusée** avec un message clair. Les soldes déjà supérieurs ne sont pas touchés, mais ne peuvent plus rien recevoir. Un salaire que le compte ne peut pas recevoir reste **impayé** (le salarié est notifié, la paie continue pour les autres).
+- **Compte Premium** : aucune limite. Ouvert par le personnel de la banque ; le prix fixé par le patron est prélevé sur le compte du joueur et versé à la banque.
+- **Livret A** : plafond **20 000 PO**. Le joueur verse / retire depuis l'écran *Banque* (boutons « Verser sur le Livret » / « Retirer du Livret »). Le retrait vers le compte est soumis au plafond du compte basique.
+- **Rendement** : versé **chaque jour** (fuseau `tax.zone`) par le **Trésor royal** ; la banque garde le **prélèvement** (% du rendement). Si le Trésor est insuffisant, le rendement du jour est sauté (pas de dette). Rattrapage maximum : 7 jours après une panne.
+- **La banque** = la première entreprise active avec l'emblème **BAN**. Sur sa fiche : « Clients de la banque » (permission **Ouvrir les comptes**, donnée d'office aux gérants) et, pour le patron, « Taux et tarifs » (taux d'épargne en % par jour, prélèvement en %, prix du Premium).
+- **Plafond de sécurité du taux** : 1 % par jour par défaut ; un administrateur peut le changer (écran *Taux et tarifs*, bouton « Fixer le plafond »).
+- Limites connues : un versement juste avant minuit rapporte le rendement complet du jour ; pas de fermeture de Livret ; le contrôle d'intégrité des livrets est `SavingsManager.verify()` (non affiché en jeu).

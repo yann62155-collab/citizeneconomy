@@ -215,6 +215,36 @@ class UiServiceTest {
     }
 
     @Test
+    void bankScreensLivretAndPremiumThroughTheUi() {
+        act(alice, "req.submit", "f_name", "Banque Royale", "f_desc", "La banque du royaume", "f_sector", "Banque", "f_emblem", "BAN", "_v", "create");
+        act(admin, "adm.req.accept", "r", Long.toString(eco.companies.pendingRequests(admin).join().get(0).id()), "f_note", "ok", "_v", "adm_requests");
+        String bank = Long.toString(eco.companies.companiesOf(alice.id()).join().get(0).id());
+        // le patron voit les deux boutons, regle les taux
+        View co = act(alice, "open", "to", "company", "id", bank);
+        assertTrue(co.buttons().stream().anyMatch(b -> b.label().equals("Clients de la banque")));
+        assertTrue(co.buttons().stream().anyMatch(b -> b.label().equals("Taux et tarifs")));
+        assertEquals("ok", act(alice, "bank.rates.save", "id", bank, "f_rate", "0,5", "f_fee", "25", "f_price", "100", "_v", "bank_rates").kind());
+        assertEquals(50, eco.savings.rates().join().rateBp());
+        assertEquals(2500, eco.savings.rates().join().feeBp());
+        assertEquals("err", act(alice, "bank.rates.save", "id", bank, "f_rate", "5", "f_fee", "25", "f_price", "100", "_v", "bank_rates").kind()); // au-dessus du plafond
+        assertEquals("err", act(bob, "bank.rates.save", "id", bank, "f_rate", "0,5", "f_fee", "25", "f_price", "100", "_v", "bank_rates").kind());
+        // un client de la liste : Livret A puis Premium
+        eco.players.touch(bob).join();
+        View list = act(alice, "open", "to", "bank_clients", "id", bank);
+        assertNotEquals("err", list.kind(), list.message());
+        assertTrue(list.lines().stream().anyMatch(l -> l.text().startsWith("Bob")));
+        assertEquals("ok", act(alice, "bank.livret.open", "id", bank, "p", bob.id().toString(), "_v", "bank_clients").kind());
+        assertEquals("err", act(bob, "bank.livret.open", "id", bank, "p", bob.id().toString(), "_v", "bank_clients").kind());
+        eco.bank.deposit(bob, UUID.randomUUID(), 400).join();
+        View bobBank = act(bob, "open", "to", "bank");
+        assertTrue(bobBank.lines().stream().anyMatch(l -> l.text().startsWith("Livret A")));
+        View sd = act(bob, "bank.sav.deposit", "f_amount", "200", "_v", "bank"); assertEquals("ok", sd.kind(), sd.message() + " bal=" + bal(bob));
+        assertEquals("ok", act(alice, "bank.premium.open", "id", bank, "p", bob.id().toString(), "_n", "n1", "_v", "bank_clients").kind());
+        assertTrue(eco.savings.premium(bob.id()).join());
+        assertEquals(List.of(), eco.savings.verify().join());
+    }
+
+    @Test
     void adminTaxConfigurationAndExemption() {
         assertEquals("ok", act(admin, "adm.tax.rate", "kind", "BUSINESS_INCOME", "f_rate", "12,5", "_v", "adm_tax").kind());
         TaxRate r = eco.tax.latestRates(admin).join().stream().filter(x -> x.kind() == TaxKind.BUSINESS_INCOME).findFirst().orElseThrow();

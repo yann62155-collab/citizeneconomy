@@ -158,6 +158,7 @@ class StockSalesAccountingTest {
     void accountingReportAndJournalMatchTheRealData() {
         long cid = company();
         long epee = product(cid, "Epee", 300, 120, 5);         // stock initial : 5 x 120 = 600
+        db.write(c -> { Records.touchPlayer(c, carl.id(), carl.name(), 1L); Sql.update(c, "INSERT INTO premium_accounts(player_uuid,since,granted_by,price) VALUES (?,?,?,0)", carl.id().toString(), 1L, carl.id().toString()); return 0; }).join();
         bank.deposit(carl, UUID.randomUUID(), 5000).join();
         sales.checkout(alice, cid, List.of(new SalesManager.Item(epee, 1)), AccountRef.personal(carl.id()), "Carl").join();
         invoices.pay(carl, sales.list(alice, cid, null, 5, 0).join().get(0).invoiceId()).join();
@@ -246,7 +247,8 @@ class StockSalesAccountingTest {
         buybacks.buy(alice, fer, carl.id(), 20).join();
         assertEquals(8, stock.get(alice, fer).join().cost());   // (20 x 6 + 20 x 10) / 40
         assertEquals(10, stock.get(alice, fer).join().price()); // 8 + 25 %
-        // fonds insuffisants : rien n'est enregistre
+        // fonds insuffisants : rien n'est enregistre (le vendeur est Premium pour que seul le solde de la caisse compte)
+        db.write(c -> { Records.touchPlayer(c, carl.id(), carl.name(), 1L); Sql.update(c, "INSERT OR IGNORE INTO premium_accounts(player_uuid,since,granted_by,price) VALUES (?,?,?,0)", carl.id().toString(), 1L, carl.id().toString()); return 0; }).join();
         assertEquals("INSUFFICIENT_FUNDS", code(() -> buybacks.buy(alice, fer, carl.id(), 10_000).join()));
         assertEquals(40, stock.get(alice, fer).join().stock());
         assertEquals(2, buybacks.list(alice, cid, 10).join().size());

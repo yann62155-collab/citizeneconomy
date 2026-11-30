@@ -76,6 +76,8 @@ public final class UiService {
         ViewBuilder b = switch (id) {
             case "main" -> vMain(a, args);
             case "bank" -> vBank(a, args);
+            case "bank_clients" -> vBankClients(a, args);
+            case "bank_rates" -> vBankRates(a, args);
             case "create" -> vCreate(a, args);
             case "companies" -> vCompanies(a, args);
             case "company" -> vCompany(a, args);
@@ -164,6 +166,7 @@ public final class UiService {
             case MANAGE_ANNOUNCEMENTS -> "Gérer toutes les annonces"; case PUBLISH_ANNOUNCEMENTS -> "Publier des annonces";
             case VIEW_FINANCES -> "Voir les finances"; case ISSUE_INVOICES -> "Émettre des factures";
             case CASHIER -> "Tenir la caisse"; case MANAGE_STOCK -> "Gérer le stock"; case VIEW_ACCOUNTING -> "Comptabilité";
+            case OPEN_ACCOUNTS -> "Ouvrir les comptes (banque)";
         };
     }
 
@@ -338,12 +341,72 @@ public final class UiService {
     private ViewBuilder vBank(Actor a, Map<String, String> args) {
         ViewBuilder b = vb("bank", "Banque personnelle", args);
         b.g("Solde : " + money(eco.bank.personalBalance(a).join()));
+        boolean premium = eco.savings.premium(a.id()).join();
+        b.m(premium ? "Compte Premium : aucune limite d'argent." : "Compte basique (gratuit) : plafond de " + money(SavingsManager.BASIC_LIMIT) + ". Le Premium se demande à la banque.");
+        Optional<SavingsManager.Livret> lv = eco.savings.livret(a.id()).join();
+        if (lv.isPresent()) {
+            SavingsManager.Rates r = lv.get().rates();
+            b.g("Livret A : " + money(lv.get().balance()) + " (plafond " + money(SavingsManager.SAVINGS_MAX) + ")");
+            b.m("Rendement " + pct(r.rateBp()) + " par jour, dont " + pct(r.feeBp()) + " du rendement prélevé par la banque.");
+            for (SavingsManager.Entry e : eco.savings.entries(a.id(), 4).join())
+                b.line(date(e.at()) + "  " + (e.delta() > 0 ? "+" : "") + money(e.delta()) + "  " + e.note() + "  (livret " + money(e.balanceAfter()) + ")", e.delta() > 0 ? "n" : "r");
+        }
         b.h("Dernières opérations");
         historyLines(b, eco.bank.personalHistory(a, 12, 0).join());
         b.field("f_amount", "Montant (PO)", "", 14).field("f_target", "Destinataire (pseudo)", "", 32).field("f_desc", "Description", "", 80);
         b.button(ViewBuilder.nav("Retour", "main")).button(b.act("Déposer", "bank.deposit")).button(b.act("Retirer", "bank.withdraw")).button(b.act("Virer", "bank.transfer"));
+        if (lv.isPresent()) b.button(b.act("Verser sur le Livret", "bank.sav.deposit")).button(b.act("Retirer du Livret", "bank.sav.withdraw"));
         return b;
     }
+
+    private static final int CLIENT_PAGE = 8;
+
+    private ViewBuilder vBankClients(Actor a, Map<String, String> args) {
+        ViewBuilder b = vb("bank_clients", "Clients de la banque", args);
+        long bank = eco.savings.bank().join().orElseThrow(() -> new EconomyException("NO_BANK", "Aucune entreprise « banque » active."));
+        String q = args.containsKey("q") ? arg(args, "q") : arg(args, "f_q");
+        int pg = 0;
+        try { pg = Math.max(0, Integer.parseInt(arg(args, "pg"))); } catch (NumberFormatException ignored) { }
+        SavingsManager.Rates r = eco.savings.rates().join();
+        List<SavingsManager.Client> rows = eco.savings.clients(a, q, CLIENT_PAGE + 1, pg * CLIENT_PAGE).join();
+        b.m("Livret A gratuit à l'ouverture · Premium : " + money(r.premiumPrice()) + " prélevés sur le compte du joueur au profit de la banque.");
+        b.m("Rendement " + pct(r.rateBp()) + " par jour, prélèvement " + pct(r.feeBp()) + " du rendement.");
+        if (rows.isEmpty()) b.m("Aucun joueur trouvé.");
+        for (int i = 0; i < Math.min(CLIENT_PAGE, rows.size()); i++) {
+            SavingsManager.Client c = rows.get(i);
+            List<View.Btn> btns = new ArrayList<>();
+            if (!c.hasLivret()) btns.add(b.act("Livret A", "bank.livret.open", "p", c.uuid().toString(), "q", q, "pg", Integer.toString(pg)));
+            if (!c.premium()) btns.add(ViewBuilder.confirm(b.act("Premium", "bank.premium.open", "p", c.uuid().toString(), "q", q, "pg", Integer.toString(pg)),
+                    "Ouvrir un compte Premium à " + c.name() + " ? " + money(r.premiumPrice()) + " seront prélevés sur son compte."));
+            b.line(c.name() + " · " + (c.premium() ? "Premium" : "basique") + " · compte " + money(c.balance())
+                    + (c.hasLivret() ? " · Livret A " + money(c.livret()) : " · pas de Livret A"), c.premium() || c.hasLivret() ? "g" : "n", btns.toArray(new View.Btn[0]));
+        }
+        b.field("f_q", "Chercher un joueur (pseudo)", q, 32);
+        b.button(ViewBuilder.nav("Retour", "company", "id", Long.toString(bank))).button(b.act("Chercher", "bank.search"));
+        if (pg > 0) b.button(b.act("Précédent", "bank.search", "q", q, "pg", Integer.toString(pg - 1)));
+        if (rows.size() > CLIENT_PAGE) b.button(b.act("Suivant", "bank.search", "q", q, "pg", Integer.toString(pg + 1)));
+        return b;
+    }
+
+    private ViewBuilder vBankRates(Actor a, Map<String, String> args) {
+        ViewBuilder b = vb("bank_rates", "Taux et tarifs de la banque", args);
+        long bank = eco.savings.bank().join().orElseThrow(() -> new EconomyException("NO_BANK", "Aucune entreprise « banque » active."));
+        SavingsManager.Rates r = eco.savings.rates().join();
+        b.m("Taux d'épargne : rendement du Livret A versé chaque jour (plafond fixé par l'administration : " + pct(r.maxRateBp()) + " par jour).");
+        b.m("Prélèvement : part du rendement gardée par la banque. Le reste va au client. Le Trésor royal paie le rendement brut.");
+        b.m("Prix du Premium : payé par le joueur à la banque à l'ouverture.");
+        b.field("f_rate", "Taux d'épargne du Livret A, % par jour", rateText(r.rateBp()), 7)
+                .field("f_fee", "Prélèvement de la banque, % du rendement", rateText(r.feeBp()), 7)
+                .field("f_price", "Prix du compte Premium (PO)", Long.toString(r.premiumPrice()), 12);
+        b.button(ViewBuilder.nav("Retour", "company", "id", Long.toString(bank))).button(b.act("Enregistrer", "bank.rates.save"));
+        if (a.admin()) {
+            b.field("f_max", "Administrateur : plafond du taux, % par jour", rateText(r.maxRateBp()), 7);
+            b.button(b.act("Fixer le plafond", "bank.maxrate"));
+        }
+        return b;
+    }
+
+    private static String rateText(int bp) { return pct(bp).replace(" %", "").replace(",00", ""); }
 
     private ViewBuilder vCreate(Actor a, Map<String, String> args) {
         ViewBuilder b = vb("create", "Créer une entreprise", args);
@@ -400,6 +463,10 @@ public final class UiService {
         if (can(a, me, Permission.CASHIER) || canRead(a, me)) b.button(ViewBuilder.nav("Caisse", "pos", "id", ids)).button(ViewBuilder.nav("Stock", "stock", "id", ids));
         if (can(a, me, Permission.VIEW_ACCOUNTING)) b.button(ViewBuilder.nav("Comptabilité", "acct", "id", ids));
         if (can(a, me, Permission.MANAGE_STOCK)) b.button(ViewBuilder.nav("Rachat de minerais", "buyback", "id", ids));
+        if ("BAN".equals(c.emblem()) && c.status() == CompanyStatus.ACTIVE) {
+            if (can(a, me, Permission.OPEN_ACCOUNTS)) b.button(ViewBuilder.nav("Clients de la banque", "bank_clients", "id", ids));
+            if (a.admin() || (me != null && me.role() == CompanyRole.OWNER)) b.button(ViewBuilder.nav("Taux et tarifs", "bank_rates", "id", ids));
+        }
         return b;
     }
 
@@ -1032,6 +1099,13 @@ public final class UiService {
         return Math.round(Double.parseDouble(t) * 100);
     }
 
+    /** Pourcentage obligatoire (vide = erreur) -> points de base. */
+    private static int pctBp(String s) {
+        long bp = marginBp(s);
+        if (bp < 0) throw new EconomyException("BAD_ARG", "Un pourcentage est attendu (ex : 0,1 ou 20).");
+        return (int) bp;
+    }
+
     private static String marginText(long bp) { return bp < 0 ? "" : pct((int) bp).replace(" %", "").replace(",00", ""); }
 
     private static long qty(String s, String name, boolean allowZero) {
@@ -1401,6 +1475,27 @@ public final class UiService {
                 yield "Écriture ajoutée.";
             }
             case "acct.manual.del" -> { eco.accounting.deleteManual(a, lng(g, "i")).join(); yield "Écriture supprimée."; }
+            case "bank.sav.deposit" -> {
+                long amt = amount(arg(g, "f_amount"));
+                eco.savings.deposit(a, txId(a, g, action), amt).join();
+                yield money(amt) + " versés sur le Livret A.";
+            }
+            case "bank.sav.withdraw" -> {
+                long amt = amount(arg(g, "f_amount"));
+                eco.savings.withdraw(a, txId(a, g, action), amt).join();
+                yield money(amt) + " retirés du Livret A vers votre compte.";
+            }
+            case "bank.search" -> "";
+            case "bank.livret.open" -> { eco.savings.openLivret(a, uuid(g, "p")).join(); yield "Livret A ouvert."; }
+            case "bank.premium.open" -> {
+                eco.savings.openPremium(a, uuid(g, "p"), txId(a, g, action + ":" + g.get("p"))).join();
+                yield "Compte Premium ouvert.";
+            }
+            case "bank.rates.save" -> {
+                eco.savings.setRates(a, pctBp(arg(g, "f_rate")), pctBp(arg(g, "f_fee")), amountOrZero(arg(g, "f_price"))).join();
+                yield "Taux et tarifs enregistrés.";
+            }
+            case "bank.maxrate" -> { eco.savings.setMaxRate(a, pctBp(arg(g, "f_max"))).join(); yield "Plafond du taux enregistré."; }
             case "bank.deposit" -> cashDeposit(a, g);
             case "bank.withdraw" -> cashWithdraw(a, g);
             case "bank.transfer" -> {
