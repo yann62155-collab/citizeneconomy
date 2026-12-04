@@ -162,6 +162,11 @@ public final class ViewScreen extends Screen {
         hits.clear();
         bottomHits.clear();
         Font font = this.font;
+        if ("invoice".equals(view.id())) {
+            renderFacture(g, mx, my);
+            if (pendingConfirm != null) renderConfirm(g, mx, my);
+            return;
+        }
 
         // parchemin et ses deux rouleaux (textures 9-slice du design system)
         RenderSystem.enableBlend();
@@ -256,6 +261,111 @@ public final class ViewScreen extends Screen {
         if (pendingConfirm != null) renderConfirm(g, mx, my);
     }
 
+    /**
+     * Facture au style du design system Citizen HUD (composant Facture) : parchemin scellé, « Facture »,
+     * numéro et date, De / À, description, Total en rouge, statut, puis Retour, Refuser (danger), Payer (or).
+     * Données envoyées par le serveur en lignes de style fn, fde, fa, fd, ft, fs / fsr.
+     */
+    private void renderFacture(GuiGraphics g, int mx, int my) {
+        Font font = this.font;
+        String num = "", de = "", a = "", total = "", statut = "";
+        boolean retard = false;
+        List<String> desc = new ArrayList<>();
+        for (View.Line l : view.lines()) {
+            switch (l.style()) {
+                case "fn" -> num = l.text();
+                case "fde" -> de = l.text();
+                case "fa" -> a = l.text();
+                case "ft" -> total = l.text();
+                case "fs" -> statut = l.text();
+                case "fsr" -> { statut = l.text(); retard = true; }
+                default -> desc.add(l.text());
+            }
+        }
+        int w = Math.min(width - 24, 270);
+        int inner = w - 32;
+        List<FormattedCharSequence> descL = new ArrayList<>();
+        for (String d : desc) descL.addAll(font.split(Component.literal(d), inner));
+        List<FormattedCharSequence> deL = font.split(Component.literal(de), inner - 24);
+        List<FormattedCharSequence> aL = font.split(Component.literal(a), inner - 24);
+        boolean msg = !view.message().isEmpty();
+        int h = 16 + 16 + 10 + 9 + deL.size() * 10 + aL.size() * 10 + 9 + descL.size() * 10 + (descL.isEmpty() ? 0 : 9)
+                + 14 + 12 + (msg ? 12 : 0) + 24 + 10;
+        h = Math.min(h, height - 20);
+        int x = (width - w) / 2, y = Math.max(10, (height - h) / 2);
+        int tx = x + 16, tr = x + w - 16;
+
+        RenderSystem.enableBlend();
+        g.blitSprite(Sprites.PARCHEMIN, x, y, w, h);
+        g.blitSprite(Sprites.ROULEAU, x - 3, y - 3, w + 6, 6);
+        g.blitSprite(Sprites.ROULEAU, x - 3, y + h - 3, w + 6, 6);
+
+        // Sceau de cire en haut à droite
+        int sx = tr - 14, sy = y + 12;
+        g.fill(sx + 2, sy, sx + 12, sy + 14, ROUGE_600);
+        g.fill(sx, sy + 2, sx + 14, sy + 12, ROUGE_600);
+        g.fill(sx + 4, sy + 4, sx + 10, sy + 10, ROUGE_800);
+        g.fill(sx + 3, sy + 2, sx + 6, sy + 3, 0xFFD2463A);
+
+        int ty = y + 14;
+        g.pose().pushPose();
+        g.pose().translate(tx, ty, 0);
+        g.pose().scale(1.5f, 1.5f, 1f);
+        g.drawString(font, Component.literal("Facture").withStyle(ChatFormatting.BOLD), 0, 0, ENCRE_900, false);
+        g.pose().popPose();
+        ty += 16;
+        g.drawString(font, num, tx, ty, ENCRE_600, false);
+        ty += 10;
+        g.fill(tx, ty + 2, tr, ty + 3, PARCHEMIN_400);
+        ty += 7;
+        g.drawString(font, "De :", tx, ty, ENCRE_600, false);
+        for (FormattedCharSequence l : deL) { g.drawString(font, l, tx + 24, ty, ENCRE_900, false); ty += 10; }
+        g.drawString(font, "À :", tx, ty, ENCRE_600, false);
+        for (FormattedCharSequence l : aL) { g.drawString(font, l, tx + 24, ty, ENCRE_900, false); ty += 10; }
+        g.fill(tx, ty + 2, tr, ty + 3, PARCHEMIN_400);
+        ty += 7;
+        if (!descL.isEmpty()) {
+            for (FormattedCharSequence l : descL) { g.drawString(font, l, tx, ty, ENCRE_900, false); ty += 10; }
+            g.fill(tx, ty + 2, tr, ty + 3, PARCHEMIN_400);
+            ty += 7;
+        }
+        // Total
+        g.drawString(font, Component.literal("Total").withStyle(ChatFormatting.BOLD), tx, ty + 2, ENCRE_900, false);
+        g.pose().pushPose();
+        int tw = Math.round(font.width(Component.literal(total).withStyle(ChatFormatting.BOLD)) * 1.25f);
+        g.pose().translate(tr - tw, ty, 0);
+        g.pose().scale(1.25f, 1.25f, 1f);
+        g.drawString(font, Component.literal(total).withStyle(ChatFormatting.BOLD), 0, 0, ROUGE_600, false);
+        g.pose().popPose();
+        ty += 14;
+        int sc = retard ? ROUGE_600 : statut.startsWith("Pay") ? VERT_600 : ENCRE_600;
+        g.drawString(font, font.plainSubstrByWidth(statut, inner), tx, ty, sc, false);
+        ty += 12;
+        if (msg) {
+            int col = switch (view.kind()) { case "ok" -> VERT_600; case "err" -> ROUGE_600; default -> ENCRE_600; };
+            g.drawString(font, font.plainSubstrByWidth(view.message(), inner), tx, ty, col, false);
+            ty += 12;
+        }
+
+        // Boutons alignés à droite : Retour, Refuser (rouge), Payer (or)
+        boolean blocked = pendingConfirm != null;
+        int bx = tr, by = y + h - 28;
+        List<View.Btn> btns = view.buttons();
+        for (int i = btns.size() - 1; i >= 0; i--) {
+            View.Btn b = btns.get(i);
+            int bw = font.width(b.label()) + 14;
+            bx -= bw;
+            Rect rect = new Rect(bx, by, bw, 16);
+            String lab = b.label();
+            net.minecraft.resources.ResourceLocation fond = lab.startsWith("Payer") ? Sprites.BOUTON_PRINCIPAL
+                    : (lab.startsWith("Refuser") || lab.startsWith("Annuler")) ? Sprites.BOUTON_DANGER : Sprites.BOUTON;
+            drawButton(g, rect, lab, !blocked && rect.in(mx, my), fond);
+            bottomHits.add(new Hit(rect, b));
+            bx -= 5;
+        }
+        if (waiting) g.drawString(font, "…", tx, by + 4, ENCRE_600, false);
+    }
+
     private int countBtnRows(Font font, int inner) {
         int rowsN = 0, cx = 0;
         for (View.Btn b : view.buttons()) {
@@ -272,8 +382,12 @@ public final class ViewScreen extends Screen {
 
     /** Bouton en bois du design system ; {@code principal} = bouton or (action attendue). */
     private void drawButton(GuiGraphics g, Rect r, String label, boolean hover, boolean principal) {
+        drawButton(g, r, label, hover, principal ? Sprites.BOUTON_PRINCIPAL : Sprites.BOUTON);
+    }
+
+    private void drawButton(GuiGraphics g, Rect r, String label, boolean hover, net.minecraft.resources.ResourceLocation fond) {
         RenderSystem.enableBlend();
-        g.blitSprite(hover ? Sprites.BOUTON_SURVOL : (principal ? Sprites.BOUTON_PRINCIPAL : Sprites.BOUTON), r.x(), r.y(), r.w(), r.h());
+        g.blitSprite(hover ? Sprites.BOUTON_SURVOL : fond, r.x(), r.y(), r.w(), r.h());
         int tw = font.width(label);
         g.drawString(font, label, r.x() + (r.w() - tw) / 2, r.y() + (r.h() - 8) / 2, hover ? OR_300 : TEXTE_CLAIR, true);
     }
