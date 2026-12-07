@@ -17,7 +17,7 @@ public final class WebPolicy {
     public static final String HOME = "companies";
 
     static final Set<String> VIEWS = Set.of("companies", "company", "employees", "perms", "salaryhist", "cbank", "cboard", "cinvoices", "ctax",
-            "pos", "stock", "stock_item", "buyback", "sales", "sale", "acct", "acct_journal", "acct_manual",
+            "pos", "stock", "stock_item", "recipes", "recipe", "buyback", "sales", "sale", "acct", "acct_journal", "acct_manual",
             "bank_clients", "bank_rates");
 
     static final Set<String> ACTIONS = Set.of(
@@ -29,6 +29,7 @@ public final class WebPolicy {
             "tax.pay",
             "pos.add", "pos.sub", "pos.del", "pos.clear", "pos.checkout",
             "stock.create", "stock.update", "stock.toggle", "stock.restock", "stock.adjust", "stock.loss",
+            "recipe.create", "recipe.update", "recipe.toggle", "recipe.delete", "recipe.ing.set", "recipe.ing.del", "recipe.craft",
             "buyback.price", "buyback.pay", "sale.cancel", "acct.manual", "acct.manual.del",
             "bank.search", "bank.livret.open", "bank.premium.open", "bank.rates.save", "bank.maxrate");
 

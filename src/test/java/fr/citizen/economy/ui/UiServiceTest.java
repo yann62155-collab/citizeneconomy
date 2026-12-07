@@ -435,6 +435,19 @@ class UiServiceTest {
         // creation d'un produit par ecran
         assertEquals("ok", act(alice, "stock.create", "f_sku", "PAIN", "f_name", "Pain", "f_price", "5", "f_cost", "2", "f_qty", "10", "f_min", "3", "_v", "stock", "id", id).kind());
         assertEquals("err", act(alice, "stock.create", "f_sku", "PAIN", "f_name", "Doublon", "f_price", "5", "f_cost", "2", "f_qty", "1", "f_min", "0", "_v", "stock", "id", id).kind());
+        // recettes : farine + eau -> pain, par les ecrans
+        assertEquals("ok", act(alice, "stock.create", "f_sku", "FAR", "f_name", "Zfarine", "f_price", "3", "f_cost", "1", "f_qty", "20", "f_min", "0", "_v", "stock", "id", id).kind());
+        assertEquals("ok", act(alice, "stock.create", "f_sku", "ZPAIN", "f_name", "Zpain", "f_price", "9", "f_cost", "0", "f_qty", "0", "f_min", "0", "_v", "stock", "id", id).kind());
+        assertEquals("ok", act(alice, "recipe.create", "f_name", "Pain maison", "f_sku", "ZPAIN", "f_qty", "2", "_v", "recipes", "id", id).kind());
+        long rc = eco.recipes.list(alice, shop.id()).join().get(0).id();
+        assertEquals("ok", act(alice, "recipe.ing.set", "f_sku", "FAR", "f_iqty", "4", "_v", "recipe", "id", id, "rc", Long.toString(rc)).kind());
+        View rv = act(alice, "open", "to", "recipe", "id", id, "rc", Long.toString(rc));
+        assertTrue(rv.buttons().stream().anyMatch(b -> b.label().equals("Fabriquer")));
+        assertEquals("ok", act(alice, "recipe.craft", "f_times", "3", "_v", "recipe", "id", id, "rc", Long.toString(rc)).kind());
+        assertEquals(8, eco.stock.list(alice, shop.id(), false).join().stream().filter(p -> p.sku().equals("FAR")).findFirst().orElseThrow().stock());
+        assertEquals("err", act(alice, "recipe.craft", "f_times", "9", "_v", "recipe", "id", id, "rc", Long.toString(rc)).kind());
+        assertEquals("err", act(bob, "open", "to", "recipes", "id", id).kind());
+        assertEquals("ok", act(alice, "recipe.delete", "_v", "recipe", "id", id, "rc", Long.toString(rc)).kind());
         long pain = eco.stock.list(alice, shop.id(), false).join().get(0).id();
         String pr = Long.toString(pain);
         // panier : on ne peut pas depasser le stock

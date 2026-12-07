@@ -110,7 +110,7 @@ public final class AccountingManager {
             }, companyId, from, to);
             // entrees de marchandise, pertes et ecarts d'inventaire
             Sql.query(c, "SELECT m.created_at, m.delta, m.reason, m.unit_cost, p.name, m.note FROM stock_movements m JOIN products p ON p.id = m.product_id "
-                    + "WHERE m.company_id=? AND m.reason IN ('RESTOCK','LOSS','ADJUST') AND (m.ref_type IS NULL OR m.ref_type <> 'buyback') AND m.created_at>=? AND m.created_at<?", rs -> {
+                    + "WHERE m.company_id=? AND m.reason IN ('RESTOCK','LOSS','ADJUST') AND (m.ref_type IS NULL OR m.ref_type NOT IN ('buyback','craft')) AND m.created_at>=? AND m.created_at<?", rs -> {
                 long delta = rs.getLong(2); long cost = Math.abs(delta) * rs.getLong(4);
                 if (cost == 0) return 0;
                 String name = rs.getString(5);
