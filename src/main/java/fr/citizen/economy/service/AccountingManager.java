@@ -63,7 +63,9 @@ public final class AccountingManager {
                     + "AND t.created_at>=? AND t.created_at<? AND (t.invoice_id IS NULL OR t.invoice_id NOT IN (SELECT invoice_id FROM sales WHERE invoice_id IS NOT NULL))", id, from, to);
             long salaries = outflow(c, id, "SALARY", from, to);
             long taxes = outflow(c, id, "TAX", from, to);
-            long invPaid = outflow(c, id, "INVOICE_PAYMENT", from, to);
+            // services achetes aux joueurs (demandes de service validees) : meme poste que les achats et services
+            long invPaid = outflow(c, id, "INVOICE_PAYMENT", from, to) + Sql.scalar(c, "SELECT COALESCE(SUM(t.amount),0) FROM service_requests s JOIN transactions t ON t.id = s.paid_tx_id "
+                    + "WHERE s.company_id=? AND s.status='PAID' AND t.created_at>=? AND t.created_at<?", companyId, from, to);
             long mIn = Sql.scalar(c, "SELECT COALESCE(SUM(amount),0) FROM manual_entries WHERE company_id=? AND kind='INCOME' AND deleted_at IS NULL AND entry_at>=? AND entry_at<?", companyId, from, to);
             long mOut = Sql.scalar(c, "SELECT COALESCE(SUM(amount),0) FROM manual_entries WHERE company_id=? AND kind='EXPENSE' AND deleted_at IS NULL AND entry_at>=? AND entry_at<?", companyId, from, to);
             long balance = Sql.scalar(c, "SELECT balance FROM business_accounts WHERE company_id = ?", companyId);
@@ -124,7 +126,7 @@ public final class AccountingManager {
                 return 0;
             }, companyId, from, to);
             // rachats de marchandise : le stock entre, la banque paie le vendeur (facture de rachat)
-            Sql.query(c, "SELECT b.created_at, b.number, b.qty, b.product_name, COALESCE(s.name,'?'), b.total FROM buybacks b LEFT JOIN players s ON s.uuid = b.seller_uuid "
+            Sql.query(c, "SELECT b.created_at, b.number, b.qty, b.product_name, COALESCE(s.name,'?'), b.total FROM buybacks b LEFT JOIN v_players s ON s.uuid = b.seller_uuid "
                     + "WHERE b.company_id=? AND b.created_at>=? AND b.created_at<?", rs -> {
                 out.add(new JournalEntry(rs.getLong(1), "Rachat " + rs.getString(2) + " : " + rs.getLong(3) + " × " + rs.getString(4) + " (" + rs.getString(5) + ")", "31 Stock", "512 Banque", rs.getLong(6), rs.getString(2)));
                 return 0;
@@ -145,6 +147,12 @@ public final class AccountingManager {
                 }
                 return 0;
             }, id, id, from, to);
+            // services payes aux joueurs
+            Sql.query(c, "SELECT t.created_at, s.id, s.qty, s.block_label, t.amount FROM service_requests s JOIN transactions t ON t.id = s.paid_tx_id "
+                    + "WHERE s.company_id=? AND s.status='PAID' AND t.created_at>=? AND t.created_at<?", rs -> {
+                out.add(new JournalEntry(rs.getLong(1), "Service n°" + rs.getLong(2) + " : " + rs.getLong(3) + " × " + rs.getString(4), "607 Achats et services", "512 Banque", rs.getLong(5), "service"));
+                return 0;
+            }, companyId, from, to);
             // ecritures manuelles
             Sql.query(c, "SELECT entry_at, kind, category, label, amount FROM manual_entries WHERE company_id=? AND deleted_at IS NULL AND entry_at>=? AND entry_at<?", rs -> {
                 boolean inc = rs.getString(2).equals("INCOME");
@@ -190,7 +198,7 @@ public final class AccountingManager {
     public CompletableFuture<List<Manual>> manualEntries(Actor actor, long companyId, int limit) {
         return db.read(c -> {
             authorize(c, actor, companyId, false);
-            return Sql.query(c, "SELECT m.id, m.kind, m.category, m.label, m.amount, m.entry_at, COALESCE(p.name,'?') FROM manual_entries m LEFT JOIN players p ON p.uuid = m.created_by "
+            return Sql.query(c, "SELECT m.id, m.kind, m.category, m.label, m.amount, m.entry_at, COALESCE(p.name,'?') FROM manual_entries m LEFT JOIN v_players p ON p.uuid = m.created_by "
                     + "WHERE m.company_id = ? AND m.deleted_at IS NULL ORDER BY m.id DESC LIMIT ?",
                     rs -> new Manual(rs.getLong(1), rs.getString(2), rs.getString(3), rs.getString(4), rs.getLong(5), rs.getLong(6), rs.getString(7)),
                     companyId, Math.max(1, Math.min(limit, 100)));

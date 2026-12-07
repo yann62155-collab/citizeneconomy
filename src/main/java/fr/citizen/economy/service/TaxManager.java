@@ -155,7 +155,7 @@ public final class TaxManager {
         return db.read(c -> {
             PermissionManager.requireAdmin(admin);
             return Sql.query(c, "SELECT e.subject_type, e.subject_id, COALESCE(p.name, co.name, '?'), e.tax_kind, e.created_at FROM tax_exemptions e "
-                    + "LEFT JOIN players p ON e.subject_type = 'PLAYER' AND p.uuid = e.subject_id "
+                    + "LEFT JOIN v_players p ON e.subject_type = 'PLAYER' AND p.uuid = e.subject_id "
                     + "LEFT JOIN companies co ON e.subject_type = 'COMPANY' AND CAST(co.id AS TEXT) = e.subject_id "
                     + "WHERE e.revoked_at IS NULL ORDER BY e.id DESC LIMIT 50",
                     rs -> new Exemption(rs.getString(1), rs.getString(2), rs.getString(3), TaxKind.valueOf(rs.getString(4)), rs.getLong(5)));

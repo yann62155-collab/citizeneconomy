@@ -227,7 +227,7 @@ public final class WebPanel {
         UUID id = player.get();
         Optional<fr.citizen.economy.service.PlayerManager.PlayerRef> ref = eco.players.findByUuid(id).join();
         if (ref.isEmpty() || !canUsePortal(id)) {
-            page(ex, 403, "Accès refusé", "Votre compte est lié au joueur " + (ref.isPresent() ? ref.get().name() : "?") + ", mais il n'a ni entreprise ni droit de travail dans une entreprise.");
+            page(ex, 403, "Accès refusé", "Votre compte est lié au joueur " + (ref.isPresent() ? eco.players.displayName(id).join() : "?") + ", mais il n'a ni entreprise ni droit de travail dans une entreprise.");
             return;
         }
         fails.remove(ip);
@@ -269,7 +269,7 @@ public final class WebPanel {
 
     private Map<String, Object> who(Session s) {
         Map<String, Object> m = new LinkedHashMap<>();
-        m.put("name", s.actor().name()); m.put("council", s.council());
+        m.put("name", s.council() ? s.actor().name() : eco.players.displayName(s.actor().id()).join()); m.put("council", s.council());
         return m;
     }
 

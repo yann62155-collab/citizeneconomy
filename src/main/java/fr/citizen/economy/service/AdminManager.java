@@ -44,8 +44,8 @@ public final class AdminManager {
         return db.read(c -> {
             PermissionManager.requireAdmin(admin);
             String role = roleOrNull == null ? null : roleOrNull.name();
-            return Sql.query(c, "SELECT e.id, e.company_id, e.player_uuid, p.name, e.role, e.grade, e.salary, e.permissions, e.hired_at, co.name, co.status "
-                    + "FROM employees e JOIN players p ON p.uuid = e.player_uuid JOIN companies co ON co.id = e.company_id "
+            return Sql.query(c, "SELECT e.id, e.company_id, e.player_uuid, p.admin_name, e.role, e.grade, e.salary, e.permissions, e.hired_at, co.name, co.status "
+                    + "FROM employees e JOIN v_players p ON p.uuid = e.player_uuid JOIN companies co ON co.id = e.company_id "
                     + "WHERE e.fired_at IS NULL AND co.status IN ('ACTIVE','SUSPENDED') AND (? IS NULL OR e.role = ?) ORDER BY co.name, p.name LIMIT ?",
                     rs -> new AdminMember(Records.MEMBER.map(rs), rs.getString(10), rs.getString(11)), role, role, Math.max(1, Math.min(limit, 100)));
         });
@@ -76,7 +76,7 @@ public final class AdminManager {
         });
     }
 
-    private static final String LABEL = "CASE %1$s_type WHEN 'PERSONAL' THEN COALESCE((SELECT name FROM players WHERE uuid = %1$s_id),'?') "
+    private static final String LABEL = "CASE %1$s_type WHEN 'PERSONAL' THEN COALESCE((SELECT admin_name FROM v_players WHERE uuid = %1$s_id),'?') "
             + "WHEN 'BUSINESS' THEN COALESCE((SELECT name FROM companies WHERE id = CAST(%1$s_id AS INTEGER)),'?') WHEN 'TREASURY' THEN 'Tresor royal' ELSE 'Especes' END";
 
     public CompletableFuture<List<TxRow>> transactions(Actor admin, int limit, int offset) {
@@ -92,8 +92,8 @@ public final class AdminManager {
     public CompletableFuture<List<AuditRow>> audit(Actor admin, int limit, int offset) {
         return db.read(c -> {
             PermissionManager.requireAdmin(admin);
-            return Sql.query(c, "SELECT a.id, COALESCE(p.name, 'systeme'), a.action, COALESCE(a.target_type || ':' || a.target_id, ''), a.details, a.created_at "
-                    + "FROM audit_logs a LEFT JOIN players p ON p.uuid = a.actor_uuid ORDER BY a.id DESC LIMIT ? OFFSET ?",
+            return Sql.query(c, "SELECT a.id, COALESCE(p.admin_name, 'systeme'), a.action, COALESCE(a.target_type || ':' || a.target_id, ''), a.details, a.created_at "
+                    + "FROM audit_logs a LEFT JOIN v_players p ON p.uuid = a.actor_uuid ORDER BY a.id DESC LIMIT ? OFFSET ?",
                     rs -> new AuditRow(rs.getLong(1), rs.getString(2), rs.getString(3), rs.getString(4), rs.getString(5), rs.getLong(6)),
                     Math.max(1, Math.min(limit, 100)), Math.max(0, offset));
         });

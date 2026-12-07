@@ -14,7 +14,7 @@ final class Records {
 
     static final String MEMBER_SELECT =
             "SELECT e.id, e.company_id, e.player_uuid, p.name, e.role, e.grade, e.salary, e.permissions, e.hired_at "
-          + "FROM employees e JOIN players p ON p.uuid = e.player_uuid ";
+          + "FROM employees e JOIN v_players p ON p.uuid = e.player_uuid ";
 
     static final Sql.RowMapper<Member> MEMBER = rs -> new Member(rs.getLong(1), rs.getLong(2),
             UUID.fromString(rs.getString(3)), rs.getString(4), CompanyRole.valueOf(rs.getString(5)),

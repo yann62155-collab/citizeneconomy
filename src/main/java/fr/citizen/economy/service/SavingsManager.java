@@ -85,8 +85,8 @@ public final class SavingsManager {
             String q = query == null ? "" : query.trim().replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_");
             return Sql.query(c, "SELECT p.uuid, p.name, (SELECT 1 FROM premium_accounts WHERE player_uuid = p.uuid), "
                             + "(SELECT balance FROM savings_accounts WHERE player_uuid = p.uuid), COALESCE(a.balance,0) "
-                            + "FROM players p LEFT JOIN personal_accounts a ON a.player_uuid = p.uuid "
-                            + "WHERE p.uuid <> ? AND p.name NOT LIKE '%(personnage rangé)%' AND p.name NOT LIKE '%echange%' "
+                            + "FROM v_players p LEFT JOIN personal_accounts a ON a.player_uuid = p.uuid "
+                            + "WHERE p.uuid <> ? AND p.mc_name NOT LIKE '%(personnage rangé)%' AND p.mc_name NOT LIKE '%echange%' "
                             + "AND p.name LIKE ? ESCAPE '\\' ORDER BY p.name COLLATE NOCASE LIMIT ? OFFSET ?",
                     rs -> {
                         long sv = rs.getLong(4);

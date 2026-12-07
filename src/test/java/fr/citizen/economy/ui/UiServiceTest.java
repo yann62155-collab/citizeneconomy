@@ -45,6 +45,9 @@ class UiServiceTest {
         cash = new FakeCash();
         ui = new UiService(eco, cash, () -> now);
         for (Actor a : List.of(admin, alice, bob)) eco.players.touch(a).join();
+        // les joueurs se designent par leur nom RP (recensement), jamais par leur pseudo
+        eco.census.adminSet(admin, alice.id(), "Alice", "Martin", "30", "").join();
+        eco.census.adminSet(admin, bob.id(), "Bob", "Durand", "28", "").join();
     }
 
     @AfterEach
@@ -116,7 +119,7 @@ class UiServiceTest {
     void transferBetweenPlayers() {
         cash.set(alice.id(), 100);
         act(alice, "bank.deposit", "f_amount", "100", "_n", "a", "_v", "bank");
-        View v = act(alice, "bank.transfer", "f_amount", "40", "f_target", "bob", "f_desc", "loyer", "_n", "t", "_v", "bank");
+        View v = act(alice, "bank.transfer", "f_amount", "40", "f_target", "Bob Durand", "f_desc", "loyer", "_n", "t", "_v", "bank");
         assertEquals("ok", v.kind(), v.message());
         assertEquals(60, bal(alice));
         assertEquals(40, bal(bob));
@@ -140,7 +143,7 @@ class UiServiceTest {
         assertEquals("ok", v.kind(), v.message());
         assertEquals(200, eco.treasury.balance(admin).join());
         assertEquals(100, cash.value(admin.id()));
-        v = act(admin, "adm.spend", "to", "target", "f_amount", "50", "f_target", "alice", "f_reason", "récompense", "_n", "s1", "_v", "treasury");
+        v = act(admin, "adm.spend", "to", "target", "f_amount", "50", "f_target", "Alice Martin", "f_reason", "récompense", "_n", "s1", "_v", "treasury");
         assertEquals("ok", v.kind(), v.message());
         assertEquals(50, bal(alice));
         assertEquals(150, eco.treasury.balance(admin).join());
@@ -167,8 +170,8 @@ class UiServiceTest {
         String id = Long.toString(cid);
         // recrutement par le proprietaire, puis tentative d'un simple employe de recruter
         eco.players.touch(bob).join();
-        assertEquals("ok", act(alice, "emp.hire", "id", id, "f_player", "Bob", "f_salary", "30", "_v", "employees").kind());
-        assertEquals("err", act(bob, "emp.hire", "id", id, "f_player", "Alice", "f_salary", "999", "_v", "employees").kind());
+        assertEquals("ok", act(alice, "emp.hire", "id", id, "f_player", "Bob Durand", "f_salary", "30", "_v", "employees").kind());
+        assertEquals("err", act(bob, "emp.hire", "id", id, "f_player", "Alice Martin", "f_salary", "999", "_v", "employees").kind());
         assertEquals("err", act(bob, "emp.salary", "id", id, "p", bob.id().toString(), "f_salary", "9999", "_v", "employees").kind());
         // caisse
         cash.set(alice.id(), 1000);
@@ -180,7 +183,7 @@ class UiServiceTest {
         // annonce + facture
         assertEquals("ok", act(alice, "ann.publish", "id", id, "vis", "PUBLIC", "f_title", "Ouverture", "f_body", "La forge ouvre ses portes aujourd'hui", "f_cat", "Information", "_v", "cboard").kind());
         assertTrue(text(act(bob, "open", "to", "board")).contains("Ouverture"));
-        assertEquals("ok", act(alice, "inv.create", "id", id, "kind", "player", "f_target", "Bob", "f_desc", "Epee", "f_amount", "25", "_v", "cinvoices").kind());
+        assertEquals("ok", act(alice, "inv.create", "id", id, "kind", "player", "f_target", "Bob Durand", "f_desc", "Epee", "f_amount", "25", "_v", "cinvoices").kind());
         cash.set(bob.id(), 100);
         act(bob, "bank.deposit", "f_amount", "100", "_n", "g", "_v", "bank");
         long iid = eco.invoices.myInvoices(bob, null, 10).join().get(0).id();
@@ -265,10 +268,10 @@ class UiServiceTest {
         Actor aliceOp = new Actor(alice.id(), "Alice", true); // meme joueur, devenu operateur
         View v = act(aliceOp, "open", "to", "cinvoices", "id", id);
         assertTrue(v.fields().stream().anyMatch(f -> f.id().equals("f_amount")), "le formulaire de facture doit etre visible");
-        assertEquals("ok", act(aliceOp, "inv.create", "id", id, "kind", "player", "f_target", "Bob", "f_desc", "Biere", "f_amount", "12", "_v", "cinvoices").kind());
+        assertEquals("ok", act(aliceOp, "inv.create", "id", id, "kind", "player", "f_target", "Bob Durand", "f_desc", "Biere", "f_amount", "12", "_v", "cinvoices").kind());
         assertEquals("ok", act(aliceOp, "ann.publish", "id", id, "vis", "PUBLIC", "f_title", "Ouvert", "f_body", "La taverne est ouverte a tous", "f_cat", "Information", "_v", "cboard").kind());
         // un admin qui n'est PAS membre n'emet toujours rien au nom de l'entreprise
-        assertEquals("err", act(admin, "inv.create", "id", id, "kind", "player", "f_target", "Bob", "f_desc", "x", "f_amount", "5", "_v", "cinvoices").kind());
+        assertEquals("err", act(admin, "inv.create", "id", id, "kind", "player", "f_target", "Bob Durand", "f_desc", "x", "f_amount", "5", "_v", "cinvoices").kind());
     }
 
     @Test
@@ -307,13 +310,15 @@ class UiServiceTest {
         assertEquals("err", invoice.apply("99", "5").kind());      // numero inconnu
         assertEquals("ok", invoice.apply("0007", "5").kind());     // numero de hibou
         assertEquals("ok", invoice.apply("n°7", "6").kind());
+        assertEquals("ok", invoice.apply("bob durand", "4").kind()); // nom RP (sans tenir compte de la casse)
         List<Invoice> bobs = eco.invoices.myInvoices(bob, null, 10).join();
-        assertEquals(2, bobs.size());
+        assertEquals(3, bobs.size());
+        assertEquals("Bob Durand", bobs.get(0).recipientName());
         now += 1500;
         View v = withHibou.handle(alice, "open", m("to", "cinvoices", "id", id));
         assertTrue(v.lines().stream().anyMatch(l -> l.text().contains("hibou n°0007")), "le numero doit s'afficher");
-        // sans le mod Hibou, le pseudo reste accepte
-        View plain = act(alice, "inv.create", "id", id, "kind", "player", "f_target", "Bob", "f_desc", "Verre", "f_amount", "3", "_v", "cinvoices");
+        // sans le mod Hibou, le nom RP suffit
+        View plain = act(alice, "inv.create", "id", id, "kind", "player", "f_target", "Bob Durand", "f_desc", "Verre", "f_amount", "3", "_v", "cinvoices");
         assertEquals("ok", plain.kind(), plain.message());
     }
 
@@ -395,7 +400,7 @@ class UiServiceTest {
         // l'admin recrute Bob comme employe de la couronne
         View staff = act(admin, "open", "to", "adm_staff");
         assertNotEquals("err", staff.kind());
-        assertEquals("ok", act(admin, "adm.staff.hire", "f_player", "Bob", "f_title", "Greffier", "f_salary", "40", "_v", "adm_staff").kind());
+        assertEquals("ok", act(admin, "adm.staff.hire", "f_player", "Bob Durand", "f_title", "Greffier", "f_salary", "40", "_v", "adm_staff").kind());
         assertTrue(text(act(admin, "open", "to", "adm_staff")).contains("Bob"));
         // Bob (non admin) recense Alice
         assertTrue(eco.census.canCensus(bob).join());
@@ -430,7 +435,7 @@ class UiServiceTest {
         assertTrue(company.buttons().stream().anyMatch(b -> b.label().equals("Caisse")));
         assertTrue(company.buttons().stream().anyMatch(b -> b.label().equals("Comptabilité")));
         // un employe sans droit n'a ni caisse ni stock
-        assertEquals("ok", act(alice, "emp.hire", "f_player", "Bob", "f_salary", "0", "_v", "employees", "id", id).kind());
+        assertEquals("ok", act(alice, "emp.hire", "f_player", "Bob Durand", "f_salary", "0", "_v", "employees", "id", id).kind());
         assertEquals("err", act(bob, "open", "to", "pos", "id", id).kind());
         // creation d'un produit par ecran
         assertEquals("ok", act(alice, "stock.create", "f_sku", "PAIN", "f_name", "Pain", "f_price", "5", "f_cost", "2", "f_qty", "10", "f_min", "3", "_v", "stock", "id", id).kind());
@@ -465,7 +470,7 @@ class UiServiceTest {
         cash.set(bob.id(), 100);
         act(bob, "bank.deposit", "f_amount", "50", "_n", "n9", "_v", "bank");
         act(alice, "pos.add", "pr", pr, "q", "2", "_v", "pos", "id", id);
-        View billed = act(alice, "pos.checkout", "f_customer", "Bob", "_v", "pos", "id", id);
+        View billed = act(alice, "pos.checkout", "f_customer", "Bob Durand", "_v", "pos", "id", id);
         assertEquals("ok", billed.kind(), billed.message());
         assertEquals(5, eco.stock.get(alice, pain).join().stock());
         long inv = eco.invoices.issuedByCompany(alice, shop.id(), null, 5).join().get(0).id();
@@ -502,7 +507,7 @@ class UiServiceTest {
         // ecran de rachat : choisir l'article, payer Bob
         String pr = Long.toString(fer.id());
         assertTrue(text(act(alice, "open", "to", "buyback", "id", id, "pr", pr)).contains("rachat 4 PO l'unité"));
-        View paid = act(alice, "buyback.pay", "f_seller", "Bob", "f_qty", "25", "pr", pr, "_v", "buyback", "id", id);
+        View paid = act(alice, "buyback.pay", "f_seller", "Bob Durand", "f_qty", "25", "pr", pr, "_v", "buyback", "id", id);
         assertEquals("ok", paid.kind(), paid.message());
         assertTrue(paid.message().contains("R-000001") && paid.message().contains("100 PO"), paid.message());
         assertEquals(100, eco.bank.personalBalance(bob).join());
@@ -511,7 +516,90 @@ class UiServiceTest {
         // le tarif se change a l'ecran, un employe sans droit ne peut rien
         assertEquals("ok", act(alice, "buyback.price", "f_buy", "5", "pr", pr, "_v", "buyback", "id", id).kind());
         assertEquals(5, eco.stock.get(alice, fer.id()).join().buyback());
-        assertEquals("err", act(bob, "buyback.pay", "f_seller", "Bob", "f_qty", "1", "pr", pr, "_v", "buyback", "id", id).kind());
+        assertEquals("err", act(bob, "buyback.pay", "f_seller", "Bob Durand", "f_qty", "1", "pr", pr, "_v", "buyback", "id", id).kind());
         assertTrue(text(act(alice, "open", "to", "acct", "id", id, "per", "all")).contains("rachats de marchandise aux joueurs : 100 PO"));
+    }
+    @Test
+    void playersAreDesignatedAndShownByRpNameNeverByPseudo() {
+        cash.set(alice.id(), 100);
+        act(alice, "bank.deposit", "f_amount", "100", "_n", "d1", "_v", "bank");
+        assertEquals("err", act(alice, "bank.transfer", "f_amount", "10", "f_target", "Bob", "f_desc", "x", "_n", "t0", "_v", "bank").kind(), "le pseudo est refusé à un joueur");
+        assertEquals("ok", act(alice, "bank.transfer", "f_amount", "10", "f_target", "bob durand", "f_desc", "x", "_n", "t1", "_v", "bank").kind());
+        String msg = eco.notifications.history(bob.id(), 5, 0).join().get(0).message();
+        assertTrue(msg.endsWith("de Alice Martin."), msg + " : le message doit citer le nom RP");
+        assertEquals("Bienvenue, Alice Martin", act(alice, "open", "to", "main").lines().get(0).text());
+        // l'administration garde le pseudo pour la modération
+        cash.set(admin.id(), 50);
+        assertEquals("ok", act(admin, "adm.revenue", "f_amount", "50", "f_reason", "amende", "_n", "r9", "_v", "treasury").kind());
+        assertEquals("ok", act(admin, "adm.spend", "to", "target", "f_amount", "5", "f_target", "Alice", "f_reason", "modération", "_n", "s9", "_v", "treasury").kind());
+        // sans fiche de recensement : « Citoyen sans fiche », jamais le pseudo
+        Actor carl = new Actor(UUID.randomUUID(), "CarlPseudo", false);
+        eco.players.touch(carl).join();
+        assertEquals("Citoyen sans fiche", eco.players.displayName(carl.id()).join());
+        assertEquals("err", act(alice, "bank.transfer", "f_amount", "5", "f_target", "CarlPseudo", "f_desc", "x", "_n", "t2", "_v", "bank").kind());
+        // deux citoyens, meme nom RP : ambigu
+        eco.census.adminSet(admin, carl.id(), "Bob", "Durand", "40", "").join();
+        View amb = act(alice, "bank.transfer", "f_amount", "5", "f_target", "Bob Durand", "f_desc", "x", "_n", "t3", "_v", "bank");
+        assertEquals("err", amb.kind());
+        assertTrue(amb.message().contains("Plusieurs citoyens"), amb.message());
+    }
+    @Test
+    void serviceRequestsThroughTheScreensFromRequestToPayment() {
+        ItemCatalog catalog = new ItemCatalog() {
+            final List<Entry> all = List.of(new Entry("minecraft:iron_ore", "Iron Ore"), new Entry("minecraft:oak_log", "Oak Log"));
+            public List<Entry> search(String q, int limit, int offset) {
+                String w = q == null ? "" : q.trim().toLowerCase();
+                return all.stream().filter(e -> e.id().contains(w)).skip(offset).limit(limit).toList();
+            }
+            public Optional<Entry> get(String id) { return all.stream().filter(e -> e.id().equals(id)).findFirst(); }
+            public boolean available() { return true; }
+        };
+        UiService svc = new UiService(eco, cash, () -> now, HibouDirectory.NONE, Broadcaster.NONE, catalog);
+        java.util.function.BiFunction<Actor, String[], View> h = (who, kv) -> { now += 1500; return svc.handle(who, kv[0], m(java.util.Arrays.copyOfRange(kv, 1, kv.length))); };
+        act(alice, "req.submit", "f_name", "Forge Royale", "f_desc", "Armes et armures", "f_sector", "Forge", "f_emblem", "", "_v", "create");
+        act(admin, "adm.req.accept", "r", Long.toString(eco.companies.pendingRequests(admin).join().get(0).id()), "f_note", "ok", "_v", "adm_requests");
+        long cid = eco.companies.companiesOf(alice.id()).join().get(0).id();
+        String id = Long.toString(cid);
+        eco.transactions.execute(new TxRequest(UUID.randomUUID(), TxType.ADJUSTMENT, 500, AccountRef.cash(), AccountRef.business(cid), "fonds", alice.id())).join();
+
+        // la fiche entreprise propose « Services » ; la recherche de bloc puis le choix
+        assertTrue(act(alice, "open", "to", "company", "id", id).buttons().stream().anyMatch(b -> b.label().equals("Services")));
+        View v = h.apply(alice, new String[]{"svc.search", "id", id, "_v", "svc_new", "f_q", "iron"});
+        assertTrue(v.lines().stream().anyMatch(l -> l.text().contains("Iron Ore") && l.btns().stream().anyMatch(b -> b.label().equals("Choisir"))), text(v));
+        v = h.apply(alice, new String[]{"svc.pick", "id", id, "_v", "svc_new", "blk", "minecraft:iron_ore"});
+        assertTrue(v.fields().stream().anyMatch(f -> f.id().equals("f_reward")) && text(v).contains("Iron Ore"), text(v));
+        // bloc inconnu et recompense trop haute : refus
+        assertEquals("err", h.apply(alice, new String[]{"svc.create", "id", id, "_v", "svc_new", "blk", "minecraft:nope", "f_qty", "5", "f_reward", "10"}).kind());
+        assertEquals("err", h.apply(alice, new String[]{"svc.create", "id", id, "_v", "svc_new", "blk", "minecraft:iron_ore", "f_qty", "5", "f_reward", "9999"}).kind());
+        assertEquals("err", h.apply(bob, new String[]{"svc.create", "id", id, "_v", "svc_new", "blk", "minecraft:iron_ore", "f_qty", "5", "f_reward", "10"}).kind());
+        v = h.apply(alice, new String[]{"svc.create", "id", id, "_v", "svc_new", "blk", "minecraft:iron_ore", "f_qty", "32", "f_reward", "200", "f_note", "vite"});
+        assertEquals("ok", v.kind(), v.message());
+        assertEquals("svc_company", v.id());
+        assertTrue(text(v).contains("32 × Iron Ore") && text(v).contains("Ouverte"), text(v));
+
+        // Bob (Bob Durand) voit la demande sur le tableau et l'accepte
+        v = h.apply(bob, new String[]{"open", "to", "svc_board"});
+        assertTrue(text(v).contains("Forge Royale") && text(v).contains("32 × Iron Ore"), text(v));
+        long sv = eco.services.listOpen(bob, "", 5, 0).join().get(0).id();
+        v = h.apply(bob, new String[]{"svc.accept", "sv", Long.toString(sv), "_v", "svc_board"});
+        assertEquals("ok", v.kind(), v.message());
+        assertTrue(text(v).contains("Vos services en cours"), text(v));
+        // le patron voit qui a pris la demande (nom RP) et valide : virement vers Bob
+        v = h.apply(alice, new String[]{"open", "to", "svc_company", "id", id});
+        assertTrue(text(v).contains("pris par Bob Durand") && !text(v).contains("pris par Bob\n"), text(v));
+        assertEquals("err", h.apply(bob, new String[]{"svc.validate", "sv", Long.toString(sv), "id", id, "_v", "svc_company"}).kind());
+        v = h.apply(alice, new String[]{"svc.validate", "sv", Long.toString(sv), "id", id, "_v", "svc_company"});
+        assertEquals("ok", v.kind(), v.message());
+        assertEquals(200, bal(bob));
+        assertEquals(300, eco.bank.businessBalance(alice, cid).join());
+        assertTrue(text(h.apply(bob, new String[]{"open", "to", "svc_board"})).contains("Derniers services payés"));
+        // le panneau web gere les demandes mais pas le tableau des joueurs
+        assertTrue(fr.citizen.economy.web.WebPolicy.viewAllowed("svc_company", false) && fr.citizen.economy.web.WebPolicy.viewAllowed("svc_new", false));
+        assertFalse(fr.citizen.economy.web.WebPolicy.viewAllowed("svc_board", false));
+        assertTrue(fr.citizen.economy.web.WebPolicy.actionAllowed("svc.validate", false) && !fr.citizen.economy.web.WebPolicy.actionAllowed("svc.accept", false));
+        // sans catalogue (mod absent), on ne peut pas composer une demande mais l'ecran reste propre
+        View none = act(alice, "open", "to", "svc_new", "id", id);
+        assertEquals("info", none.kind());
+        assertTrue(text(none).contains("pas disponible"), text(none));
     }
 }

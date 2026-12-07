@@ -54,6 +54,8 @@ class DiscordLoginTest {
         eco = new Economy(db, s -> { });
         ui = new UiService(eco, new NoCash(), () -> now += 1500);
         for (Actor a : List.of(admin, alice, bob, carl)) eco.players.touch(a).join();
+        eco.census.adminSet(admin, alice.id(), "Alice", "Martin", "30", "").join();
+        eco.census.adminSet(admin, carl.id(), "Carl", "Moreau", "35", "").join();
         ui.handle(alice, "req.submit", new LinkedHashMap<>(Map.of("f_name", "Forge Royale", "f_desc", "Entreprise de test", "f_sector", "Forge", "f_emblem", "FOR", "_v", "create")));
         long rid = eco.companies.pendingRequests(admin).join().get(0).id();
         ui.handle(admin, "adm.req.accept", new LinkedHashMap<>(Map.of("r", Long.toString(rid), "f_note", "ok", "_v", "adm_requests")));
@@ -129,7 +131,7 @@ class DiscordLoginTest {
         assertTrue(cb.headers().allValues("Set-Cookie").stream().anyMatch(c -> c.startsWith("ce_session=") && c.contains("HttpOnly") && c.contains("SameSite=Strict")));
         HttpResponse<String> who = post("/api/session", "{}", session);
         assertEquals(200, who.statusCode());
-        assertTrue(who.body().contains("Alice") && who.body().contains("\"council\":false"), who.body());
+        assertTrue(who.body().contains("Alice Martin") && who.body().contains("\"council\":false"), who.body());
         assertTrue(posted.get(0).startsWith(DiscordOAuth.TOKEN + " abc secret"));
         // la session Discord n'ouvre jamais l'administration
         assertTrue(post("/api/ui", "{\"action\":\"open\",\"args\":{\"to\":\"admin\",\"_v\":\"companies\"}}", session).statusCode() == 403);
@@ -161,7 +163,7 @@ class DiscordLoginTest {
         discordUserForNextCode = CARL_DISCORD;                            // lie, mais sans entreprise
         HttpResponse<String> r2 = loginWithDiscord("abc");
         assertEquals(403, r2.statusCode());
-        assertTrue(r2.body().contains("Carl"));
+        assertTrue(r2.body().contains("Carl Moreau") && !r2.body().contains(">Carl<"));
         assertNull(setCookie(r2, "ce_session"));
         assertEquals(502, loginWithDiscord("bad").statusCode());         // Discord refuse le code
     }

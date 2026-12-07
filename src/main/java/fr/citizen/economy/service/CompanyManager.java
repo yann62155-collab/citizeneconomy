@@ -21,8 +21,8 @@ public final class CompanyManager {
             rs.getString(7), RequestStatus.valueOf(rs.getString(8)), rs.getString(9), rs.getLong(10));
 
     private static final String REQUEST_SELECT =
-            "SELECT r.id, r.applicant_uuid, p.name, r.name, r.description, r.sector, r.emblem, r.status, r.admin_note, r.created_at "
-          + "FROM company_requests r JOIN players p ON p.uuid = r.applicant_uuid ";
+            "SELECT r.id, r.applicant_uuid, p.admin_name, r.name, r.description, r.sector, r.emblem, r.status, r.admin_note, r.created_at "
+          + "FROM company_requests r JOIN v_players p ON p.uuid = r.applicant_uuid ";
 
     // ------------------------------------------------------------------ demandes
 
@@ -75,7 +75,7 @@ public final class CompanyManager {
         return db.read(c -> {
             PermissionManager.requireAdmin(admin);
             CompanyRequest r = request(c, requestId);
-            return Sql.one(c, "SELECT uuid, name, first_seen, last_seen FROM players WHERE uuid = ?", rs -> new ApplicantInfo(
+            return Sql.one(c, "SELECT uuid, admin_name, first_seen, last_seen FROM v_players WHERE uuid = ?", rs -> new ApplicantInfo(
                     UUID.fromString(rs.getString(1)), rs.getString(2), rs.getLong(3), rs.getLong(4),
                     (int) Sql.scalar(c, "SELECT COUNT(*) FROM employees e JOIN companies co ON co.id = e.company_id "
                             + "WHERE e.player_uuid = ? AND e.fired_at IS NULL AND co.status IN ('ACTIVE','SUSPENDED')", r.applicant()),

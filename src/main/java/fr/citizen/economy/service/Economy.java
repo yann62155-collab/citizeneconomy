@@ -23,6 +23,7 @@ public final class Economy {
     public final RoyalStaffManager staff;
     public final StockManager stock;
     public final RecipeManager recipes;
+    public final ServiceManager services;
     public final SalesManager sales;
     public final BuybackManager buybacks;
     public final AccountingManager accounting;
@@ -48,6 +49,7 @@ public final class Economy {
         staff = new RoyalStaffManager(db);
         stock = new StockManager(db);
         recipes = new RecipeManager(db);
+        services = new ServiceManager(db);
         sales = new SalesManager(db, invoices);
         buybacks = new BuybackManager(db);
         accounting = new AccountingManager(db);

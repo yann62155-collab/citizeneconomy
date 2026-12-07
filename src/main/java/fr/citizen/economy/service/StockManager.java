@@ -75,7 +75,7 @@ public final class StockManager {
             Product p = product(c, productId);
             authorizeRead(c, actor, p.companyId());
             return Sql.query(c, "SELECT m.id, m.product_id, p.name, m.delta, m.reason, m.unit_cost, m.note, COALESCE(pl.name,''), m.created_at "
-                    + "FROM stock_movements m JOIN products p ON p.id = m.product_id LEFT JOIN players pl ON pl.uuid = m.actor_uuid "
+                    + "FROM stock_movements m JOIN products p ON p.id = m.product_id LEFT JOIN v_players pl ON pl.uuid = m.actor_uuid "
                     + "WHERE m.product_id = ? ORDER BY m.id DESC LIMIT ?",
                     rs -> new Movement(rs.getLong(1), rs.getLong(2), rs.getString(3), rs.getLong(4), rs.getString(5), rs.getLong(6),
                             rs.getString(7), rs.getString(8), rs.getLong(9)),

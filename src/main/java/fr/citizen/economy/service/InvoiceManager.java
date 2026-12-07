@@ -30,7 +30,7 @@ public final class InvoiceManager {
             "SELECT i.id, i.number, i.issuer_company_id, ic.name, i.recipient_type, i.recipient_id, "
           + "COALESCE(rp.name, rc.name, '?'), i.description, i.amount, i.issued_at, i.due_at, i.status, i.paid_tx_id FROM invoices i "
           + "JOIN companies ic ON ic.id = i.issuer_company_id "
-          + "LEFT JOIN players rp ON i.recipient_type = 'PLAYER' AND rp.uuid = i.recipient_id "
+          + "LEFT JOIN v_players rp ON i.recipient_type = 'PLAYER' AND rp.uuid = i.recipient_id "
           + "LEFT JOIN companies rc ON i.recipient_type = 'COMPANY' AND CAST(rc.id AS TEXT) = i.recipient_id ";
 
     private static final Sql.RowMapper<Invoice> MAPPER = rs -> new Invoice(rs.getLong(1), rs.getString(2), rs.getLong(3), rs.getString(4),

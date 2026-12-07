@@ -36,7 +36,7 @@ public final class EconomyRuntime {
         this.server = server;
         this.db = db;
         this.economy = new Economy(db, CitizenEconomy.LOGGER::info);
-        this.ui = new UiService(economy, new NeoForgeCash(server), System::currentTimeMillis, HibouBridge.create(server), new ChatBroadcaster(server));
+        this.ui = new UiService(economy, new NeoForgeCash(server), System::currentTimeMillis, HibouBridge.create(server), new ChatBroadcaster(server), new BlockCatalog());
         this.executor = Executors.newFixedThreadPool(2, r -> {
             Thread t = new Thread(r, "CitizenEconomy-worker");
             t.setDaemon(true);

@@ -29,8 +29,13 @@ Sauvegardes dans `<monde>/citizeneconomy/backups/` (copie cohérente SQLite). Po
 - Un crash du serveur **exactement** entre le débit d'un retrait et la remise des pièces peut faire perdre les pièces (le débit est fait en premier pour empêcher toute duplication). Les retraits annulés (joueur déconnecté) sont compensés.
 - Les destinataires de virements doivent s'être connectés au moins une fois.
 
-## Lien avec le mod Hibou Postal (facultatif)
-Si **Hibou Postal** (`hiboupostal`) est installé sur le serveur, les factures à un joueur se font avec son **numéro de hibou** (ex : `0007`, `7`, `#7` ou `n°7`) et non avec son pseudo ; le numéro s'affiche aussi sur les factures émises. Les factures vers une entreprise restent par nom. Le joueur doit s'être connecté au moins une fois depuis l'installation de Citizen Economy. Sans Hibou Postal, le pseudo reste utilisé. Le numéro est aussi accepté à la place du pseudo pour les virements et les recrutements.
+## Noms RP et numéros de hibou (plus de pseudo Minecraft)
+Les joueurs ne se désignent et ne se voient **jamais par leur pseudo Minecraft** : tout (virements, factures, recrutements, caisse, rachats, clients de la banque, annonces, notifications, panneau web) fonctionne avec le **nom RP** (« Prénom Nom » de la fiche de recensement) ou, si **Hibou Postal** (`hiboupostal`) est installé, avec le **numéro de hibou** (`0007`, `7`, `#7` ou `n°7`).
+- Pour désigner quelqu'un il faut donc que son **recensement soit fait** (sinon il apparaît comme « Citoyen sans fiche » et on ne peut pas le trouver par son nom).
+- Si deux citoyens portent exactement le même nom RP, l'écran répond « Plusieurs citoyens portent ce nom » : utiliser le numéro de hibou.
+- Les **administrateurs** gardent le pseudo pour la modération : ils peuvent s'en servir pour désigner un joueur, et leurs écrans (journal d'audit, liste des joueurs, demandes d'entreprise, fiche de recensement) affichent « Prénom Nom (pseudo) ».
+- Techniquement, le pseudo reste enregistré dans la table `players` ; une vue `v_players` (migration V11) fournit le nom RP à toutes les requêtes d'affichage. Un personnage rangé (Citizen Personnage) suit sa fiche de recensement, donc son nom RP.
+- Les factures vers une entreprise restent par nom d'entreprise ou `@matricule`.
 
 ## Annonces dans le chat
 Chaque **annonce publique** publiée par une entreprise est affichée dans le chat de tous les joueurs connectés : `[Annonce] NomDeLEntreprise — Catégorie : Titre` (cliquable : ouvre le panneau des annonces). Les annonces **internes** ne vont qu'aux membres de l'entreprise, par notification. Pour couper l'affichage général : `serverconfig/citizeneconomy-server.toml`, `publicAnnouncementsInChat = false`. Les limites anti-spam (annonces par heure, délai) s'appliquent toujours.
@@ -135,3 +140,13 @@ Un coffre ordinaire marqué au nom d'une entreprise : seuls ses membres (patron,
 - **Fabriquer** : on indique le nombre de fabrications ; les ingrédients sont retirés du stock et le produit fabriqué est ajouté, en une seule opération « tout ou rien » (s'il manque un ingrédient, rien ne bouge).
 - Le produit fabriqué entre au **coût total des ingrédients** (coût moyen pondéré) : la valeur du stock est conservée et la comptabilité n'enregistre ni gain ni perte. Les mouvements restent visibles dans la fiche de chaque produit.
 - Pas de fabrication automatique à la vente : on fabrique à la main depuis la recette.
+
+## Demandes de service (blocs contre récompense)
+Une entreprise peut demander des blocs aux joueurs : fiche de l'entreprise → **Services** → **Demander un service** (portail web aussi).
+1. Le **patron ou un gérant** (droit « Gérer les finances ») cherche un bloc parmi **tous les blocs du serveur** (vanilla et mods qui ont une forme d'objet ; on cherche par nom anglais ou identifiant : `oak log`, `iron`, `citizenchasse`...), puis indique la **quantité**, la **récompense** en PO et une précision facultative.
+2. La demande apparaît pour tous les joueurs dans **Services demandés** (menu principal). Un joueur l'**accepte** (3 services en cours maximum par joueur ; il peut **abandonner**, la demande redevient ouverte). On ne peut pas accepter sa propre demande.
+3. Le joueur **apporte les blocs au patron** en main propre. Le patron appuie sur **Valider** : un **virement de la caisse de l'entreprise vers le compte du joueur** est fait, le joueur est prévenu. Le patron peut aussi **Annuler** une demande ouverte ou acceptée. Le patron ne peut pas valider son propre service.
+- Le mod **ne contrôle pas l'inventaire** : c'est le patron qui confirme avoir reçu les blocs.
+- La **caisse doit couvrir toutes les récompenses promises** (demandes ouvertes + acceptées) au moment de publier. Si la caisse est vide ou si le compte du joueur est plein (compte basique à 2000 PO) au moment de valider, le paiement est refusé et la demande reste « acceptée » : on peut revalider après avoir réglé le problème.
+- Comptabilité : le virement est classé en « 607 Achats et services » dans le journal et le compte de résultat. Ce n'est pas un salaire (non imposé comme tel).
+- Limites : 30 demandes en cours par entreprise, 100 000 blocs par demande. Les noms de blocs sont affichés en anglais (le serveur n'a pas les fichiers de langue).

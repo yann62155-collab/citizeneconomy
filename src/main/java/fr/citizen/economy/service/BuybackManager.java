@@ -65,7 +65,7 @@ public final class BuybackManager {
         return db.read(c -> {
             StockManager.authorizeRead(c, actor, companyId);
             return Sql.query(c, "SELECT b.id, b.number, b.company_id, b.product_id, b.product_name, COALESCE(s.name,'?'), b.qty, b.unit_price, b.total, COALESCE(u.name,'?'), b.created_at "
-                    + "FROM buybacks b LEFT JOIN players s ON s.uuid = b.seller_uuid LEFT JOIN players u ON u.uuid = b.created_by WHERE b.company_id = ? ORDER BY b.id DESC LIMIT ?",
+                    + "FROM buybacks b LEFT JOIN v_players s ON s.uuid = b.seller_uuid LEFT JOIN v_players u ON u.uuid = b.created_by WHERE b.company_id = ? ORDER BY b.id DESC LIMIT ?",
                     rs -> new Buyback(rs.getLong(1), rs.getString(2), rs.getLong(3), rs.getLong(4), rs.getString(5), rs.getString(6), rs.getLong(7),
                             rs.getLong(8), rs.getLong(9), rs.getString(10), rs.getLong(11)),
                     companyId, Math.max(1, Math.min(limit, 100)));

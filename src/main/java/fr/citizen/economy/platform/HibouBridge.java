@@ -36,10 +36,10 @@ final class HibouBridge implements HibouDirectory {
             Class<?> data = Class.forName(DATA_CLASS);
             HibouDirectory d = new HibouBridge(server, data.getMethod("get", MinecraftServer.class),
                     data.getMethod("findByNumber", int.class), data.getMethod("getNumber", UUID.class));
-            CitizenEconomy.LOGGER.info("Citizen Economy : mod Hibou Postal détecté, les factures aux joueurs utilisent le numéro de hibou.");
+            CitizenEconomy.LOGGER.info("Citizen Economy : mod Hibou Postal détecté, les joueurs peuvent aussi être désignés par leur numéro de hibou.");
             return d;
         } catch (Throwable t) {
-            CitizenEconomy.LOGGER.warn("Citizen Economy : Hibou Postal présent mais inutilisable ({}), les pseudos sont utilisés.", t.toString());
+            CitizenEconomy.LOGGER.warn("Citizen Economy : Hibou Postal présent mais inutilisable ({}), les noms RP sont utilisés.", t.toString());
             return HibouDirectory.NONE;
         }
     }

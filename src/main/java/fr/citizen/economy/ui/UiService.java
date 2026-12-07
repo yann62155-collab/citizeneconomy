@@ -20,7 +20,7 @@ import java.util.function.LongSupplier;
  * metier qui revalident permissions, soldes et montants. Appeler depuis un thread de travail (appels bloquants).
  */
 public final class UiService {
-    private static final Set<String> KEEP = Set.of("id", "p", "a", "i", "d", "r", "mode", "role", "pr", "s", "per", "rc", "c", "dir");
+    private static final Set<String> KEEP = Set.of("id", "p", "a", "i", "d", "r", "mode", "role", "pr", "s", "per", "rc", "c", "dir", "blk");
     private static final long DAY = 86_400_000L;
     private static final int LIST = 25;
 
@@ -33,12 +33,16 @@ public final class UiService {
 
     private final HibouDirectory hibou;
     private final Broadcaster broadcaster;
+    private final ItemCatalog catalog;
 
     public UiService(Economy eco, CashPlatform cash) { this(eco, cash, System::currentTimeMillis, HibouDirectory.NONE); }
     public UiService(Economy eco, CashPlatform cash, LongSupplier clock) { this(eco, cash, clock, HibouDirectory.NONE); }
     public UiService(Economy eco, CashPlatform cash, LongSupplier clock, HibouDirectory hibou) { this(eco, cash, clock, hibou, Broadcaster.NONE); }
     public UiService(Economy eco, CashPlatform cash, LongSupplier clock, HibouDirectory hibou, Broadcaster broadcaster) {
-        this.eco = eco; this.cash = cash; this.clock = clock; this.hibou = hibou; this.broadcaster = broadcaster;
+        this(eco, cash, clock, hibou, broadcaster, ItemCatalog.NONE);
+    }
+    public UiService(Economy eco, CashPlatform cash, LongSupplier clock, HibouDirectory hibou, Broadcaster broadcaster, ItemCatalog catalog) {
+        this.eco = eco; this.cash = cash; this.clock = clock; this.hibou = hibou; this.broadcaster = broadcaster; this.catalog = catalog;
     }
 
     // ================================================================== point d'entree
@@ -51,7 +55,7 @@ public final class UiService {
             rateLimit(a);
             if (action.equals("open")) return render(a, args.getOrDefault("to", "main"), args, null, "info");
             String msg = perform(a, action, args);
-            return render(a, target, args, msg, "ok");
+            return render(a, action.equals("svc.create") ? "svc_company" : target, args, msg, "ok"); // demande publiee : retour a la liste de l'entreprise
         } catch (Throwable t) {
             Throwable u = EconomyException.unwrap(t);
             String text;
@@ -99,6 +103,9 @@ public final class UiService {
             case "stock_item" -> vStockItem(a, args);
             case "recipes" -> vRecipes(a, args);
             case "recipe" -> vRecipe(a, args);
+            case "svc_board" -> vServiceBoard(a, args);
+            case "svc_company" -> vServiceCompany(a, args);
+            case "svc_new" -> vServiceNew(a, args);
             case "sales" -> vSales(a, args);
             case "buyback" -> vBuyback(a, args);
             case "sale" -> vSale(a, args);
@@ -156,7 +163,7 @@ public final class UiService {
         return switch (s) {
             case "PENDING" -> "En attente"; case "ACTIVE" -> "Active"; case "SUSPENDED" -> "Suspendue"; case "CLOSED" -> "Fermée";
             case "PAID" -> "Payée"; case "REFUSED" -> "Refusée"; case "CANCELLED" -> "Annulée"; case "OVERDUE" -> "En retard";
-            case "ACCEPTED" -> "Acceptée"; case "CHANGES_REQUESTED" -> "Modifications demandées"; case "DUE" -> "À régler";
+            case "ACCEPTED" -> "Acceptée"; case "OPEN" -> "Ouverte"; case "CHANGES_REQUESTED" -> "Modifications demandées"; case "DUE" -> "À régler";
             case "WAIVED" -> "Exonérée"; case "REMOVED" -> "Retirée"; default -> s;
         };
     }
@@ -263,15 +270,30 @@ public final class UiService {
         return m.matches() ? OptionalInt.of(Integer.parseInt(m.group(1))) : OptionalInt.empty();
     }
 
-    /** Joueur désigné par son numéro de hibou (si le mod Hibou est là) ou, à défaut, par son pseudo. */
-    private PlayerManager.PlayerRef player(String name) {
+    /**
+     * Joueur désigné par son numéro de hibou (si le mod Hibou est là) ou par son nom RP « Prénom Nom ».
+     * Le pseudo Minecraft n'est jamais montré ni demandé aux joueurs ; seule l'administration peut encore l'utiliser (modération).
+     */
+    private PlayerManager.PlayerRef player(Actor a, String name) {
         if (hibou.available()) {
             OptionalInt n = hibouNumber(name);
             if (n.isPresent()) return playerByHibou(n.getAsInt());
         }
-        return eco.players.findByName(name).join()
-                .orElseThrow(() -> new EconomyException("TARGET_UNKNOWN", "Joueur inconnu (il doit s'être connecté au moins une fois) : " + clip(name, 20)));
+        List<PlayerManager.PlayerRef> rp = eco.players.findByRpName(name).join();
+        if (rp.size() == 1) return rp.get(0);
+        if (rp.size() > 1) throw new EconomyException("AMBIGUOUS", "Plusieurs citoyens portent ce nom"
+                + (hibou.available() ? " : utilisez le numéro de hibou (ex : 0007)." : " : précisez avec un autre moyen."));
+        if (a.admin()) {
+            Optional<PlayerManager.PlayerRef> byPseudo = eco.players.findByName(name).join();
+            if (byPseudo.isPresent()) return byPseudo.get();
+        }
+        throw new EconomyException("TARGET_UNKNOWN", "Citoyen introuvable : écrivez son nom RP (« Prénom Nom »)"
+                + (hibou.available() ? " ou son numéro de hibou" : "") + ". Il doit avoir fait son recensement : " + clip(name, 20));
     }
+
+    /** Nom RP d'un joueur, le seul nom montré aux joueurs. */
+    private String rp(UUID id) { return eco.players.displayName(id).join(); }
+    private String rp(PlayerManager.PlayerRef p) { return rp(p.uuid()); }
 
     private PlayerManager.PlayerRef playerByHibou(int number) {
         UUID id = hibou.findByNumber(number).orElseThrow(() -> new EconomyException("TARGET_UNKNOWN", "Aucun hibou ne porte le numéro " + HibouDirectory.format(number) + "."));
@@ -279,13 +301,8 @@ public final class UiService {
                 .orElseThrow(() -> new EconomyException("TARGET_UNKNOWN", "Le propriétaire du hibou " + HibouDirectory.format(number) + " ne s'est pas encore connecté à l'économie."));
     }
 
-    /** Destinataire d'une facture à un joueur : numéro de hibou obligatoire quand le mod Hibou est installé. */
-    private PlayerManager.PlayerRef invoiceRecipient(String raw) {
-        if (!hibou.available()) return player(raw);
-        OptionalInt n = hibouNumber(raw);
-        if (n.isEmpty()) throw new EconomyException("BAD_ARG", "Une facture à un joueur se fait avec son numéro de hibou (ex : 0007), pas avec son pseudo.");
-        return playerByHibou(n.getAsInt());
-    }
+    /** Destinataire d'une facture à un joueur : numéro de hibou ou nom RP. */
+    private PlayerManager.PlayerRef invoiceRecipient(Actor a, String raw) { return player(a, raw); }
 
     private String hibouTag(String playerUuid) {
         if (!hibou.available()) return "";
@@ -299,11 +316,11 @@ public final class UiService {
         return eco.companies.findActiveByName(name).join().orElseThrow(() -> new EconomyException("TARGET_UNKNOWN", "Entreprise active introuvable : " + clip(name, 30)));
     }
 
-    /** "@Nom" = entreprise, sinon pseudo de joueur. */
-    private AccountRef recipient(String s) {
+    /** "@Nom" = entreprise, sinon joueur (nom RP ou numéro de hibou). */
+    private AccountRef recipient(Actor a, String s) {
         String t = s == null ? "" : s.trim();
         if (t.startsWith("@")) return AccountRef.business(companyByName(t.substring(1)).id());
-        return AccountRef.personal(player(t).uuid());
+        return AccountRef.personal(player(a, t).uuid());
     }
 
     /** Identifiant de transaction derive du joueur, de l'action et du jeton de l'ecran : un double clic ne deplace l'argent qu'une fois. */
@@ -321,13 +338,13 @@ public final class UiService {
         long bal = eco.bank.personalBalance(a).join();
         long unread = eco.notifications.unreadCount(a.id()).join();
         ViewBuilder b = vb("main", "Citizen Economy", args);
-        b.h("Bienvenue, " + a.name());
+        b.h("Bienvenue, " + rp(a.id()));
         b.g("Solde personnel : " + money(bal));
         if (unread > 0) b.r("Notifications non lues : " + unread); else b.m("Aucune nouvelle notification.");
         b.blank();
         b.m("Pièces : bronze 1 · argent 10 · or 100 · platine 1 000 PO");
         b.button(ViewBuilder.nav("Banque", "bank")).button(ViewBuilder.nav("Mes entreprises", "companies"))
-                .button(ViewBuilder.nav("Annonces", "board")).button(ViewBuilder.nav("Mes factures", "invoices"))
+                .button(ViewBuilder.nav("Annonces", "board")).button(ViewBuilder.nav("Services demandés", "svc_board")).button(ViewBuilder.nav("Mes factures", "invoices"))
                 .button(ViewBuilder.nav("Mes impôts", "tax")).button(ViewBuilder.nav("Notifications", "notifs"))
                 .button(ViewBuilder.nav("Créer une entreprise", "create")).button(ViewBuilder.nav("Ma fiche de citoyen", "census"));
         if (eco.census.canCensus(a).join()) b.button(ViewBuilder.nav("Recensement des citoyens", "adm_census"));
@@ -357,7 +374,7 @@ public final class UiService {
         }
         b.h("Dernières opérations");
         historyLines(b, eco.bank.personalHistory(a, 12, 0).join());
-        b.field("f_amount", "Montant (PO)", "", 14).field("f_target", "Destinataire (pseudo)", "", 32).field("f_desc", "Description", "", 80);
+        b.field("f_amount", "Montant (PO)", "", 14).field("f_target", "Destinataire (" + (hibou.available() ? "nom RP ou n° de hibou" : "nom RP") + ")", "", 32).field("f_desc", "Description", "", 80);
         b.button(ViewBuilder.nav("Retour", "main")).button(b.act("Déposer", "bank.deposit")).button(b.act("Retirer", "bank.withdraw")).button(b.act("Virer", "bank.transfer"));
         if (lv.isPresent()) b.button(b.act("Verser sur le Livret", "bank.sav.deposit")).button(b.act("Retirer du Livret", "bank.sav.withdraw"));
         return b;
@@ -385,7 +402,7 @@ public final class UiService {
             b.line(c.name() + " · " + (c.premium() ? "Premium" : "basique") + " · compte " + money(c.balance())
                     + (c.hasLivret() ? " · Livret A " + money(c.livret()) : " · pas de Livret A"), c.premium() || c.hasLivret() ? "g" : "n", btns.toArray(new View.Btn[0]));
         }
-        b.field("f_q", "Chercher un joueur (pseudo)", q, 32);
+        b.field("f_q", "Chercher un citoyen (nom RP)", q, 32);
         b.button(ViewBuilder.nav("Retour", "company", "id", Long.toString(bank))).button(b.act("Chercher", "bank.search"));
         if (pg > 0) b.button(b.act("Précédent", "bank.search", "q", q, "pg", Integer.toString(pg - 1)));
         if (rows.size() > CLIENT_PAGE) b.button(b.act("Suivant", "bank.search", "q", q, "pg", Integer.toString(pg + 1)));
@@ -466,6 +483,7 @@ public final class UiService {
         if (can(a, me, Permission.VIEW_FINANCES)) b.button(ViewBuilder.nav("Finances", "cbank", "id", ids)).button(ViewBuilder.nav("Impôts", "ctax", "id", ids));
         if (can(a, me, Permission.CASHIER) || canRead(a, me)) b.button(ViewBuilder.nav("Caisse", "pos", "id", ids)).button(ViewBuilder.nav("Stock", "stock", "id", ids));
         if (can(a, me, Permission.VIEW_ACCOUNTING)) b.button(ViewBuilder.nav("Comptabilité", "acct", "id", ids));
+        if (me != null || a.admin()) b.button(ViewBuilder.nav("Services", "svc_company", "id", ids));
         if (can(a, me, Permission.MANAGE_STOCK)) b.button(ViewBuilder.nav("Rachat de minerais", "buyback", "id", ids));
         if ("BAN".equals(c.emblem()) && c.status() == CompanyStatus.ACTIVE) {
             if (can(a, me, Permission.OPEN_ACCOUNTS)) b.button(ViewBuilder.nav("Clients de la banque", "bank_clients", "id", ids));
@@ -501,7 +519,7 @@ public final class UiService {
                 if (!acts.isEmpty()) b.m("   Actions (utilisent les champs ci-dessous)", acts.toArray(new Btn[0]));
             }
         }
-        if (manage) b.field("f_player", "Joueur à recruter (pseudo)", "", 32);
+        if (manage) b.field("f_player", "Citoyen à recruter (" + (hibou.available() ? "nom RP ou n° de hibou" : "nom RP") + ")", "", 32);
         if (manage || can(a, me, Permission.MANAGE_SALARIES)) b.field("f_salary", "Salaire (PO par période)", "", 14);
         if (manage) b.field("f_grade", "Grade", "", 32);
         b.button(ViewBuilder.nav("Retour", a.admin() && me == null ? "adm_companies" : "company", "id", Long.toString(cid)));
@@ -552,7 +570,7 @@ public final class UiService {
         b.h("Historique financier");
         historyLines(b, eco.bank.businessHistory(a, cid, 12, 0).join());
         b.field("f_amount", "Montant (PO)", "", 14);
-        if (can(a, me, Permission.MANAGE_FINANCES)) b.field("f_target", "Payer à : pseudo ou @Entreprise / @matricule", "", 32).field("f_desc", "Description", "", 80);
+        if (can(a, me, Permission.MANAGE_FINANCES)) b.field("f_target", "Payer à : " + (hibou.available() ? "nom RP ou n° de hibou" : "nom RP") + " ou @Entreprise / @matricule", "", 32).field("f_desc", "Description", "", 80);
         b.button(ViewBuilder.nav("Retour", "company", "id", Long.toString(cid))).button(b.act("Apport (mon compte → caisse)", "cbank.deposit"));
         if (can(a, me, Permission.MANAGE_FINANCES)) b.button(b.act("Retrait (caisse → mon compte)", "cbank.withdraw")).button(b.act("Payer", "cbank.pay"));
         return b;
@@ -701,7 +719,7 @@ public final class UiService {
             }
         }
         boolean issue = me != null && can(a, me, Permission.ISSUE_INVOICES);
-        if (issue) b.field("f_target", hibou.available() ? "Destinataire : n° de hibou (joueur) ou nom / matricule (entreprise)" : "Destinataire (pseudo, nom ou matricule d'entreprise)", "", 32).field("f_desc", "Description", "", 120)
+        if (issue) b.field("f_target", hibou.available() ? "Destinataire : n° de hibou ou nom RP (joueur), nom / matricule (entreprise)" : "Destinataire : nom RP (joueur), nom ou matricule (entreprise)", "", 32).field("f_desc", "Description", "", 120)
                 .field("f_amount", "Montant (PO)", "", 14).field("f_due", "Échéance en jours (facultatif)", "", 3);
         b.button(ViewBuilder.nav("Retour", "company", "id", Long.toString(cid)));
         if (issue) b.button(b.act(hibou.available() ? "Facturer un joueur (n° hibou)" : "Facturer un joueur", "inv.create", "kind", "player")).button(b.act("Facturer une entreprise", "inv.create", "kind", "company"));
@@ -883,7 +901,7 @@ public final class UiService {
         b.g("Total : entrées " + money(in) + " · sorties " + money(out));
         b.h("Historique");
         historyLines(b, eco.treasury.history(a, 10, 0).join());
-        b.field("f_amount", "Montant (PO)", "", 14).field("f_target", "Bénéficiaire : pseudo ou @Entreprise / @matricule", "", 32).field("f_reason", "Motif (obligatoire)", "", 120);
+        b.field("f_amount", "Montant (PO)", "", 14).field("f_target", "Bénéficiaire : " + (hibou.available() ? "nom RP ou n° de hibou" : "nom RP") + " ou @Entreprise / @matricule", "", 32).field("f_reason", "Motif (obligatoire)", "", 120);
         b.button(ViewBuilder.nav("Retour", "admin")).button(ViewBuilder.confirm(b.act("Verser au bénéficiaire", "adm.spend", "to", "target"), "Effectuer cette dépense royale ?"))
                 .button(ViewBuilder.confirm(b.act("Retirer en espèces", "adm.spend", "to", "cash"), "Retirer ces fonds en pièces ?")).button(b.act("Revenu en espèces", "adm.revenue"));
         return b;
@@ -943,7 +961,7 @@ public final class UiService {
                     b.act("Modifier", "adm.staff.set", "p", pid),
                     ViewBuilder.confirm(b.act("Renvoyer", "adm.staff.fire", "p", pid), "Renvoyer " + s.name() + " de la couronne ?"));
         }
-        b.field("f_player", "Joueur (pseudo ou n° de hibou)", "", 32).field("f_title", "Titre (ex. Greffier, Scribe)", "", RoyalStaffManager.MAX_TITLE)
+        b.field("f_player", "Citoyen (nom RP ou n° de hibou)", "", 32).field("f_title", "Titre (ex. Greffier, Scribe)", "", RoyalStaffManager.MAX_TITLE)
                 .field("f_salary", "Salaire (PO par période)", "", 14);
         b.button(ViewBuilder.nav("Retour", "admin")).button(b.act("Recruter", "adm.staff.hire"));
         return b;
@@ -1011,7 +1029,7 @@ public final class UiService {
             }
             b.line(m.name() + " — " + am.companyName() + " · " + m.grade() + " · " + money(m.salary()), "n", btns.toArray(new Btn[0]));
         }
-        if (role == CompanyRole.OWNER) b.field("f_player", "Nouveau propriétaire (pseudo, déjà membre)", "", 32).field("f_reason", "Motif", "", 120);
+        if (role == CompanyRole.OWNER) b.field("f_player", "Nouveau propriétaire (nom RP, déjà membre)", "", 32).field("f_reason", "Motif", "", 120);
         b.button(ViewBuilder.nav("Retour", "admin"));
         return b;
     }
@@ -1043,7 +1061,7 @@ public final class UiService {
         List<TaxManager.Exemption> ex = eco.tax.exemptions(a).join();
         if (ex.isEmpty()) b.m("Aucune.");
         for (TaxManager.Exemption e : ex) b.n((e.subjectType().equals("PLAYER") ? "Joueur " : "Entreprise ") + e.subjectName() + " — " + taxFr(e.kind()));
-        b.field("f_rate", "Taux en % (ex : 10 ou 12,5)", "", 8).field("f_period", "Fréquence en minutes (10080 = hebdomadaire)", "", 8).field("f_subject", "Exonération : pseudo, nom ou matricule d'entreprise", "", 32);
+        b.field("f_rate", "Taux en % (ex : 10 ou 12,5)", "", 8).field("f_period", "Fréquence en minutes (10080 = hebdomadaire)", "", 8).field("f_subject", "Exonération : nom RP, nom ou matricule d'entreprise", "", 32);
         b.button(ViewBuilder.nav("Retour", "admin")).button(b.act("Exonérer joueur", "adm.tax.exempt", "who", "player")).button(b.act("Exonérer entreprise", "adm.tax.exempt", "who", "company"))
                 .button(b.act("Lever exo. joueur", "adm.tax.unexempt", "who", "player")).button(b.act("Lever exo. entreprise", "adm.tax.unexempt", "who", "company"));
         return b;
@@ -1193,7 +1211,7 @@ public final class UiService {
         }
         b.g("Total : " + money(total));
         if (can(a, me, Permission.CASHIER)) {
-            b.field("f_customer", hibou.available() ? "Client : n° de hibou ou @matricule (vide = vente au comptoir)" : "Client : pseudo ou @matricule (vide = vente au comptoir)", "", 32);
+            b.field("f_customer", hibou.available() ? "Client : n° de hibou, nom RP ou @matricule (vide = vente au comptoir)" : "Client : nom RP ou @matricule (vide = vente au comptoir)", "", 32);
             b.m("Vente au comptoir : encaissée tout de suite. Avec un client : une facture lui est envoyée, le stock est réservé et revient si elle est refusée.");
         }
         b.h("Produits");
@@ -1327,6 +1345,143 @@ public final class UiService {
         }
     }
 
+    // ================================================================== services (demandes de blocs contre recompense)
+
+    private static final int SERVICE_PAGE = 12;
+
+    private String serviceLine(ServiceManager.Request r) {
+        return "n°" + r.id() + " · " + r.qty() + " × " + r.blockLabel() + " · " + money(r.reward()) + (r.note().isBlank() ? "" : " · " + clip(r.note(), 60));
+    }
+
+    /** Tableau des services demandes par les entreprises : tout joueur peut en accepter. */
+    private ViewBuilder vServiceBoard(Actor a, Map<String, String> args) {
+        ViewBuilder b = vb("svc_board", "Services demandés", args);
+        String q = args.containsKey("q") ? arg(args, "q") : arg(args, "f_q");
+        int pg = 0;
+        try { pg = Math.max(0, Integer.parseInt(arg(args, "pg"))); } catch (NumberFormatException ignored) { }
+        List<ServiceManager.Request> mine = eco.services.mine(a).join();
+        boolean any = false;
+        for (ServiceManager.Request r : mine) {
+            if (!r.status().equals("ACCEPTED")) continue;
+            if (!any) { b.h("Vos services en cours"); any = true; }
+            b.line(r.companyName() + " — " + serviceLine(r) + " — apportez les blocs au patron, il validera et vous serez payé.", "g",
+                    ViewBuilder.confirm(b.act("Abandonner", "svc.release", "sv", Long.toString(r.id())), "Abandonner ce service ? La demande redeviendra ouverte."));
+        }
+        boolean paid = false;
+        for (ServiceManager.Request r : mine) {
+            if (!r.status().equals("PAID")) continue;
+            if (!paid) { b.h("Derniers services payés"); paid = true; }
+            b.m(r.companyName() + " — " + serviceLine(r));
+        }
+        b.h("Demandes ouvertes");
+        List<ServiceManager.Request> open = eco.services.listOpen(a, q, SERVICE_PAGE + 1, pg * SERVICE_PAGE).join();
+        if (open.isEmpty()) b.m(q.isBlank() ? "Aucune entreprise ne demande de service pour le moment." : "Aucune demande ne correspond à cette recherche.");
+        for (int i = 0; i < Math.min(SERVICE_PAGE, open.size()); i++) {
+            ServiceManager.Request r = open.get(i);
+            if (r.createdBy().equals(a.id())) { b.m(r.companyName() + " — " + serviceLine(r) + " (votre demande)"); continue; }
+            b.line(r.companyName() + " — " + serviceLine(r), "n", ViewBuilder.confirm(b.act("Accepter", "svc.accept", "sv", Long.toString(r.id()), "q", q, "pg", Integer.toString(pg)),
+                    "Accepter ? Vous apporterez " + r.qty() + " × " + r.blockLabel() + " au patron de « " + r.companyName() + " » : après sa validation, vous recevrez " + money(r.reward()) + "."));
+        }
+        b.m("Acceptez une demande, apportez les blocs au patron de l'entreprise : une fois qu'il valide, l'entreprise vous verse la récompense.");
+        b.field("f_q", "Filtrer (bloc ou entreprise)", q, 32);
+        b.button(ViewBuilder.nav("Retour", "main")).button(b.act("Filtrer", "svc.search"));
+        if (pg > 0) b.button(b.act("Précédent", "svc.search", "q", q, "pg", Integer.toString(pg - 1)));
+        if (open.size() > SERVICE_PAGE) b.button(b.act("Suivant", "svc.search", "q", q, "pg", Integer.toString(pg + 1)));
+        return b;
+    }
+
+    /** Demandes de l'entreprise : le patron valide la remise des blocs (virement) ou annule. */
+    private ViewBuilder vServiceCompany(Actor a, Map<String, String> args) {
+        long cid = lng(args, "id");
+        Company c = eco.companies.get(a, cid).join();
+        Member me = self(a, cid);
+        boolean manage = can(a, me, Permission.MANAGE_FINANCES);
+        ViewBuilder b = vb("svc_company", "Services — " + c.name(), args);
+        List<ServiceManager.Request> list = eco.services.forCompany(a, cid).join();
+        b.m("Demandez des blocs aux joueurs : un joueur accepte, vous apporte les blocs, vous validez, et la caisse de l'entreprise lui verse la récompense.");
+        if (list.isEmpty()) b.m("Aucune demande de service.");
+        for (ServiceManager.Request r : list) {
+            String who = r.workerName() == null ? "" : " · pris par " + r.workerName();
+            String txt = serviceLine(r) + " · " + statusFr(r.status()) + who;
+            List<Btn> btns = new ArrayList<>();
+            String sv = Long.toString(r.id());
+            if (manage && r.status().equals("ACCEPTED"))
+                btns.add(ViewBuilder.confirm(b.act("Valider", "svc.validate", "sv", sv), r.workerName() + " a-t-il apporté " + r.qty() + " × " + r.blockLabel()
+                        + " ? " + money(r.reward()) + " lui seront virés depuis la caisse de l'entreprise."));
+            if (manage && (r.status().equals("ACCEPTED") || r.status().equals("OPEN")))
+                btns.add(ViewBuilder.confirm(b.act("Annuler", "svc.cancel", "sv", sv), "Annuler cette demande de service ?"));
+            b.line(txt, r.status().equals("ACCEPTED") ? "g" : r.status().equals("OPEN") ? "n" : "m", btns.toArray(new Btn[0]));
+        }
+        if (manage) b.button(ViewBuilder.nav("Demander un service", "svc_new", "id", Long.toString(cid)));
+        b.button(ViewBuilder.nav("Retour", "company", "id", Long.toString(cid)));
+        return b;
+    }
+
+    /** Nouvelle demande : on cherche un bloc du serveur, puis on indique quantite et recompense. */
+    private ViewBuilder vServiceNew(Actor a, Map<String, String> args) {
+        long cid = lng(args, "id");
+        Company c = eco.companies.get(a, cid).join();
+        Member me = self(a, cid);
+        ViewBuilder b = vb("svc_new", "Demander un service — " + c.name(), args);
+        if (!can(a, me, Permission.MANAGE_FINANCES)) {
+            b.r("Seuls le patron et les gérants peuvent demander un service.");
+            b.button(ViewBuilder.nav("Retour", "svc_company", "id", Long.toString(cid)));
+            return b;
+        }
+        if (!catalog.available()) {
+            b.r("La liste des blocs du serveur n'est pas disponible pour le moment.");
+            b.button(ViewBuilder.nav("Retour", "svc_company", "id", Long.toString(cid)));
+            return b;
+        }
+        b.g("Caisse de l'entreprise : " + money(eco.bank.businessBalance(a, cid).join()) + " (elle doit couvrir toutes les récompenses promises).");
+        Optional<ItemCatalog.Entry> chosen = catalog.get(arg(args, "blk"));
+        if (chosen.isPresent()) {
+            b.g("Bloc demandé : " + chosen.get().label() + "  [" + chosen.get().id() + "]");
+            b.field("f_qty", "Quantité demandée", "", 7).field("f_reward", "Récompense versée au joueur (PO)", "", 12).field("f_note", "Précision (facultatif)", "", ServiceManager.MAX_NOTE);
+            b.button(b.act("Publier la demande", "svc.create")).button(b.act("Changer de bloc", "svc.pick", "blk", ""));
+        } else {
+            String q = args.containsKey("q") ? arg(args, "q") : arg(args, "f_q");
+            int pg = 0;
+            try { pg = Math.max(0, Integer.parseInt(arg(args, "pg"))); } catch (NumberFormatException ignored) { }
+            List<ItemCatalog.Entry> found = catalog.search(q, SERVICE_PAGE + 1, pg * SERVICE_PAGE);
+            b.m("Cherchez un bloc par son nom (en anglais, ex : oak log, iron, stone) puis choisissez-le.");
+            if (found.isEmpty()) b.m("Aucun bloc trouvé.");
+            for (int i = 0; i < Math.min(SERVICE_PAGE, found.size()); i++) {
+                ItemCatalog.Entry e = found.get(i);
+                b.line(e.label() + "  [" + e.id() + "]", "n", b.act("Choisir", "svc.pick", "blk", e.id()));
+            }
+            b.field("f_q", "Chercher un bloc", q, 32);
+            b.button(b.act("Chercher", "svc.search"));
+            if (pg > 0) b.button(b.act("Précédent", "svc.search", "q", q, "pg", Integer.toString(pg - 1)));
+            if (found.size() > SERVICE_PAGE) b.button(b.act("Suivant", "svc.search", "q", q, "pg", Integer.toString(pg + 1)));
+        }
+        b.button(ViewBuilder.nav("Retour", "svc_company", "id", Long.toString(cid)));
+        return b;
+    }
+
+    private String serviceAction(Actor a, String action, Map<String, String> g) {
+        switch (action) {
+            case "svc.search", "svc.pick" -> { return ""; }
+            case "svc.create" -> {
+                ItemCatalog.Entry e = catalog.get(arg(g, "blk")).orElseThrow(() -> new EconomyException("BAD_ARG", "Choisissez d'abord un bloc."));
+                eco.services.create(a, lng(g, "id"), e.id(), e.label(), qty(arg(g, "f_qty"), "Quantité", false), amount(arg(g, "f_reward")), arg(g, "f_note")).join();
+                return "Demande publiée : les joueurs la voient dans « Services demandés ».";
+            }
+            case "svc.accept" -> {
+                ServiceManager.Request r = eco.services.accept(a, lng(g, "sv")).join();
+                return "Demande acceptée : apportez " + r.qty() + " × " + r.blockLabel() + " au patron de « " + r.companyName() + " » pour être payé.";
+            }
+            case "svc.release" -> { eco.services.release(a, lng(g, "sv")).join(); return "Service abandonné : la demande est de nouveau ouverte."; }
+            case "svc.validate" -> {
+                ServiceManager.Request r = eco.services.get(a, lng(g, "sv")).join();
+                eco.services.validate(a, r.id()).join();
+                return "Service validé : " + money(r.reward()) + " virés à " + r.workerName() + ".";
+            }
+            case "svc.cancel" -> { eco.services.cancel(a, lng(g, "sv")).join(); return "Demande annulée."; }
+            default -> throw new EconomyException("BAD_ACTION", "Action inconnue.");
+        }
+    }
+
     private ViewBuilder vStockItem(Actor a, Map<String, String> args) {
         long cid = lng(args, "id");
         long pid = lng(args, "pr");
@@ -1385,7 +1540,7 @@ public final class UiService {
             b.h("Article choisi : " + chosen.name());
             if (can(a, me, Permission.MANAGE_STOCK)) {
                 b.field("f_buy", "Tarif de rachat, PO par unité (0 = arrêter le rachat)", Long.toString(chosen.buyback()), 12);
-                b.field("f_seller", hibou.available() ? "Vendeur : n° de hibou" : "Vendeur : pseudo", "", 32).field("f_qty", "Quantité apportée", "", 7);
+                b.field("f_seller", hibou.available() ? "Vendeur : n° de hibou ou nom RP" : "Vendeur : nom RP", "", 32).field("f_qty", "Quantité apportée", "", 7);
                 b.button(b.act("Fixer le tarif", "buyback.price", "pr", Long.toString(chosen.id()))).button(ViewBuilder.confirm(b.act("Payer le vendeur", "buyback.pay", "pr", Long.toString(chosen.id())), "Payer le vendeur depuis la banque de l'entreprise ?"));
             } else b.m("Vous pouvez consulter, mais le droit « Gérer le stock » est nécessaire pour racheter.");
         }
@@ -1515,12 +1670,12 @@ public final class UiService {
     }
 
     /** Client d'une vente : vide = comptoir ; @matricule ou @nom = entreprise ; sinon joueur. */
-    private Object[] saleCustomer(String raw) {
+    private Object[] saleCustomer(Actor a, String raw) {
         String t = raw == null ? "" : raw.trim();
         if (t.isEmpty()) return new Object[]{null, null};
         if (t.startsWith("@")) { Company co = companyByName(t.substring(1)); return new Object[]{AccountRef.business(co.id()), co.name()}; }
-        PlayerManager.PlayerRef p = invoiceRecipient(t);
-        return new Object[]{AccountRef.personal(p.uuid()), p.name()};
+        PlayerManager.PlayerRef p = invoiceRecipient(a, t);
+        return new Object[]{AccountRef.personal(p.uuid()), rp(p)};
     }
 
     private String saleAction(Actor a, String action, Map<String, String> g) {
@@ -1546,7 +1701,7 @@ public final class UiService {
             case "pos.checkout" -> {
                 List<SalesManager.Item> items;
                 synchronized (cart) { items = cart.entrySet().stream().map(e -> new SalesManager.Item(e.getKey(), e.getValue())).toList(); }
-                Object[] cust = saleCustomer(arg(g, "f_customer"));
+                Object[] cust = saleCustomer(a, arg(g, "f_customer"));
                 long id = eco.sales.checkout(a, cid, items, (AccountRef) cust[0], (String) cust[1]).join();
                 cart.clear();
                 SalesManager.Sale s = eco.sales.list(a, cid, null, 5, 0).join().stream().filter(x -> x.id() == id).findFirst().orElse(null);
@@ -1596,13 +1751,14 @@ public final class UiService {
             case "pos.add", "pos.sub", "pos.del", "pos.clear", "pos.checkout" -> saleAction(a, action, g);
             case "stock.create", "stock.update", "stock.toggle", "stock.restock", "stock.adjust", "stock.loss" -> stockAction(a, action, g);
             case "recipe.create", "recipe.update", "recipe.toggle", "recipe.delete", "recipe.ing.set", "recipe.ing.del", "recipe.craft" -> recipeAction(a, action, g);
+            case "svc.search", "svc.pick", "svc.create", "svc.accept", "svc.release", "svc.validate", "svc.cancel" -> serviceAction(a, action, g);
             case "buyback.price" -> {
                 StockManager.Product p = eco.stock.get(a, lng(g, "pr")).join();
                 eco.stock.update(a, p.id(), p.name(), p.price(), p.minStock(), p.active(), p.marginBp(), amountOrZero(arg(g, "f_buy"))).join();
                 yield "Tarif de rachat enregistré.";
             }
             case "buyback.pay" -> {
-                PlayerManager.PlayerRef seller = invoiceRecipient(arg(g, "f_seller"));
+                PlayerManager.PlayerRef seller = invoiceRecipient(a, arg(g, "f_seller"));
                 long id = eco.buybacks.buy(a, lng(g, "pr"), seller.uuid(), qty(arg(g, "f_qty"), "Quantité", false)).join();
                 BuybackManager.Buyback r = eco.buybacks.list(a, lng(g, "id"), 5).join().stream().filter(x -> x.id() == id).findFirst().orElse(null);
                 yield r == null ? "Rachat enregistré." : "Facture de rachat " + r.number() + " : " + r.qty() + " × " + r.productName() + ", " + money(r.total()) + " versés à " + r.seller() + ".";
@@ -1638,14 +1794,14 @@ public final class UiService {
             case "bank.withdraw" -> cashWithdraw(a, g);
             case "bank.transfer" -> {
                 long amt = amount(arg(g, "f_amount"));
-                UUID to = player(arg(g, "f_target")).uuid();
+                UUID to = player(a, arg(g, "f_target")).uuid();
                 TxResult r = eco.bank.transfer(a, txId(a, g, action), to, amt, arg(g, "f_desc")).join();
                 yield r.replayed() ? "Virement déjà enregistré." : "Virement de " + money(amt) + " effectué.";
             }
             case "adm.staff.hire" -> {
-                PlayerManager.PlayerRef p = player(arg(g, "f_player"));
+                PlayerManager.PlayerRef p = player(a, arg(g, "f_player"));
                 eco.staff.hire(a, p.uuid(), p.name(), arg(g, "f_title"), amountOrZero(arg(g, "f_salary"))).join();
-                yield p.name() + " est maintenant employé de la couronne.";
+                yield rp(p) + " est maintenant employé de la couronne.";
             }
             case "adm.staff.set" -> { eco.staff.update(a, uuid(g, "p"), arg(g, "f_title"), arg(g, "f_salary").isBlank() ? -1 : amountOrZero(arg(g, "f_salary"))).join(); yield "Employé de la couronne modifié (salaire à la prochaine paie)."; }
             case "adm.staff.fire" -> { eco.staff.fire(a, uuid(g, "p")).join(); yield "Employé renvoyé de la couronne."; }
@@ -1668,9 +1824,9 @@ public final class UiService {
 
             // --- employes
             case "emp.hire" -> {
-                PlayerManager.PlayerRef p = player(arg(g, "f_player"));
+                PlayerManager.PlayerRef p = player(a, arg(g, "f_player"));
                 eco.employees.hire(a, lng(g, "id"), p.uuid(), p.name(), amountOrZero(arg(g, "f_salary"))).join();
-                yield p.name() + " a été recruté.";
+                yield rp(p) + " a été recruté.";
             }
             case "emp.fire" -> { eco.employees.fire(a, lng(g, "id"), uuid(g, "p")).join(); yield "Employé licencié."; }
             case "emp.salary" -> {
@@ -1704,7 +1860,7 @@ public final class UiService {
             }
             case "cbank.pay" -> {
                 long amt = amount(arg(g, "f_amount"));
-                TxResult r = eco.bank.businessPay(a, lng(g, "id"), recipient(arg(g, "f_target")), txId(a, g, action), amt, arg(g, "f_desc")).join();
+                TxResult r = eco.bank.businessPay(a, lng(g, "id"), recipient(a, arg(g, "f_target")), txId(a, g, action), amt, arg(g, "f_desc")).join();
                 yield r.replayed() ? "Paiement déjà enregistré." : "Paiement de " + money(amt) + " effectué.";
             }
 
@@ -1735,7 +1891,7 @@ public final class UiService {
 
             // --- factures
             case "inv.create" -> {
-                AccountRef to = arg(g, "kind").equals("company") ? AccountRef.business(companyByName(arg(g, "f_target")).id()) : AccountRef.personal(invoiceRecipient(arg(g, "f_target")).uuid());
+                AccountRef to = arg(g, "kind").equals("company") ? AccountRef.business(companyByName(arg(g, "f_target")).id()) : AccountRef.personal(invoiceRecipient(a, arg(g, "f_target")).uuid());
                 eco.invoices.create(a, lng(g, "id"), to, arg(g, "f_desc"), amount(arg(g, "f_amount")), expiryFromDays(arg(g, "f_due"))).join();
                 yield "Facture émise.";
             }
@@ -1754,7 +1910,7 @@ public final class UiService {
             case "adm.co.activate" -> { eco.companies.setStatus(a, lng(g, "id"), CompanyStatus.ACTIVE, arg(g, "f_reason").isEmpty() ? "Réactivation" : arg(g, "f_reason")).join(); yield "Entreprise réactivée."; }
             case "adm.co.close" -> { eco.companies.setStatus(a, lng(g, "id"), CompanyStatus.CLOSED, arg(g, "f_reason")).join(); yield "Entreprise fermée."; }
             case "adm.owner.transfer" -> {
-                eco.admin.transferOwnership(a, lng(g, "id"), player(arg(g, "f_player")).uuid(), arg(g, "f_reason")).join();
+                eco.admin.transferOwnership(a, lng(g, "id"), player(a, arg(g, "f_player")).uuid(), arg(g, "f_reason")).join();
                 yield "Propriété transférée.";
             }
             case "adm.emp.demote" -> { eco.employees.demoteManager(a, lng(g, "id")).join(); yield "Gérant retiré."; }
@@ -1811,7 +1967,7 @@ public final class UiService {
                 boolean on = action.equals("adm.tax.exempt");
                 String who = arg(g, "who");
                 if (who.equals("player")) {
-                    String id = player(arg(g, "f_subject")).uuid().toString();
+                    String id = player(a, arg(g, "f_subject")).uuid().toString();
                     eco.tax.setExemption(a, "PLAYER", id, TaxKind.PERSONAL_INCOME, on).join();
                     eco.tax.setExemption(a, "PLAYER", id, TaxKind.SALARY, on).join();
                 } else if (who.equals("company")) {
@@ -1907,7 +2063,7 @@ public final class UiService {
             }
             return "Retrait royal de " + money(amt) + " en pièces.";
         }
-        TxResult r = eco.treasury.spend(a, tx, recipient(arg(g, "f_target")), amt, reason).join();
+        TxResult r = eco.treasury.spend(a, tx, recipient(a, arg(g, "f_target")), amt, reason).join();
         return r.replayed() ? "Opération déjà enregistrée." : "Dépense royale de " + money(amt) + " effectuée.";
     }
 
