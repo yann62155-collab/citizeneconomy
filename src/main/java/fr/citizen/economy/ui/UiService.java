@@ -20,7 +20,7 @@ import java.util.function.LongSupplier;
  * metier qui revalident permissions, soldes et montants. Appeler depuis un thread de travail (appels bloquants).
  */
 public final class UiService {
-    private static final Set<String> KEEP = Set.of("id", "p", "a", "i", "d", "r", "mode", "role", "pr", "s", "per", "rc");
+    private static final Set<String> KEEP = Set.of("id", "p", "a", "i", "d", "r", "mode", "role", "pr", "s", "per", "rc", "c", "dir");
     private static final long DAY = 86_400_000L;
     private static final int LIST = 25;
 
@@ -89,6 +89,7 @@ public final class UiService {
             case "cboard" -> vCompanyBoard(a, args);
             case "board" -> vBoard(a, args);
             case "invoices" -> vInvoices(a, args);
+            case "invoice" -> vInvoice(a, args);
             case "cinvoices" -> vCompanyInvoices(a, args);
             case "tax" -> vTax(a, args);
             case "ctax" -> vCompanyTax(a, args);
@@ -614,6 +615,7 @@ public final class UiService {
         for (Invoice i : list) {
             boolean open = i.status().equals("PENDING") || i.status().equals("OVERDUE");
             List<Btn> btns = new ArrayList<>();
+            btns.add(ViewBuilder.nav("Voir", "invoice", "i", Long.toString(i.id())));
             if (open) {
                 btns.add(ViewBuilder.confirm(b.act("Payer", "inv.pay", "i", Long.toString(i.id())), "Payer " + money(i.amount()) + " à " + i.issuerName() + " ?"));
                 btns.add(b.act("Refuser", "inv.refuse", "i", Long.toString(i.id())));
@@ -621,6 +623,50 @@ public final class UiService {
             invoiceLine(b, i, "de " + i.issuerName(), btns);
         }
         b.button(ViewBuilder.nav("Retour", "main"));
+        return b;
+    }
+
+    /**
+     * Une facture seule, affichée par le client comme le parchemin « Facture » du design system Citizen HUD.
+     * Styles de lignes lus par ViewScreen : fn (numéro et date), fde (émetteur), fa (destinataire),
+     * fd (description), ft (total), fs / fsr (statut, fsr = en retard).
+     * La facture est cherchée dans les listes que l'acteur a déjà le droit de voir.
+     */
+    private ViewBuilder vInvoice(Actor a, Map<String, String> args) {
+        long id = lng(args, "i");
+        long cid = args.containsKey("c") ? lng(args, "c") : 0L;
+        boolean emis = "emis".equals(args.get("dir"));
+        List<Invoice> list = cid == 0 ? eco.invoices.myInvoices(a, null, 100).join()
+                : emis ? eco.invoices.issuedByCompany(a, cid, null, 100).join()
+                : eco.invoices.receivedByCompany(a, cid, null, 100).join();
+        Invoice i = list.stream().filter(x -> x.id() == id).findFirst().orElse(null);
+        ViewBuilder b = vb("invoice", "Facture", args);
+        Btn back = cid == 0 ? ViewBuilder.nav("Retour", "invoices") : ViewBuilder.nav("Retour", "cinvoices", "id", Long.toString(cid));
+        b.button(back);
+        if (i == null) { b.m("Facture introuvable."); return b; }
+        boolean open = i.status().equals("PENDING") || i.status().equals("OVERDUE");
+        b.line("N° " + i.number() + " · " + day(i.issuedAt()), "fn");
+        b.line(i.issuerName(), "fde");
+        b.line(i.recipientName() + (i.recipientType().equals("PLAYER") ? hibouTag(i.recipientId()) : ""), "fa");
+        if (!i.description().isBlank()) b.line(i.description(), "fd");
+        b.line(money(i.amount()), "ft");
+        b.line(statusFr(i.status()) + (i.dueAt() != null && open ? " · à payer avant le " + day(i.dueAt()) : ""),
+                i.status().equals("OVERDUE") ? "fsr" : "fs");
+        String ids = Long.toString(i.id());
+        if (open && cid == 0) {
+            b.button(b.act("Refuser", "inv.refuse", "i", ids));
+            b.button(ViewBuilder.confirm(b.act("Payer " + money(i.amount()), "inv.pay", "i", ids), "Payer " + money(i.amount()) + " à " + i.issuerName() + " ?"));
+        } else if (open && !emis) {
+            Member me = self(a, cid);
+            if (me != null && can(a, me, Permission.MANAGE_FINANCES)) {
+                b.button(b.act("Refuser", "inv.refuse", "i", ids));
+                b.button(ViewBuilder.confirm(b.act("Payer " + money(i.amount()), "inv.pay", "i", ids), "Payer " + money(i.amount()) + " depuis la caisse ?"));
+            }
+        } else if (open) {
+            Member me = self(a, cid);
+            if (me != null && can(a, me, Permission.ISSUE_INVOICES))
+                b.button(ViewBuilder.confirm(b.act("Annuler la facture", "inv.cancel", "i", ids), "Annuler cette facture ?"));
+        }
         return b;
     }
 
@@ -635,6 +681,7 @@ public final class UiService {
         for (Invoice i : issued) {
             boolean open = i.status().equals("PENDING") || i.status().equals("OVERDUE");
             List<Btn> btns = new ArrayList<>();
+            btns.add(ViewBuilder.nav("Voir", "invoice", "i", Long.toString(i.id()), "c", Long.toString(cid), "dir", "emis"));
             if (open && me != null && can(a, me, Permission.ISSUE_INVOICES)) btns.add(ViewBuilder.confirm(b.act("Annuler", "inv.cancel", "i", Long.toString(i.id())), "Annuler cette facture ?"));
             invoiceLine(b, i, "à " + i.recipientName() + (i.recipientType().equals("PLAYER") ? hibouTag(i.recipientId()) : ""), btns);
         }
@@ -645,6 +692,7 @@ public final class UiService {
             for (Invoice i : recv) {
                 boolean open = i.status().equals("PENDING") || i.status().equals("OVERDUE");
                 List<Btn> btns = new ArrayList<>();
+                btns.add(ViewBuilder.nav("Voir", "invoice", "i", Long.toString(i.id()), "c", Long.toString(cid), "dir", "recu"));
                 if (open && me != null && can(a, me, Permission.MANAGE_FINANCES)) {
                     btns.add(ViewBuilder.confirm(b.act("Payer", "inv.pay", "i", Long.toString(i.id())), "Payer " + money(i.amount()) + " depuis la caisse ?"));
                     btns.add(b.act("Refuser", "inv.refuse", "i", Long.toString(i.id())));
