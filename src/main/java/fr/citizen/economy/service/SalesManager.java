@@ -40,7 +40,7 @@ public final class SalesManager {
     public SalesManager(Database db, InvoiceManager invoices, LongSupplier clock) { this.db = db; this.invoices = invoices; this.clock = clock; }
 
     private static final String SELECT = "SELECT s.id, s.number, s.company_id, COALESCE(p.name,'?'), s.customer_label, s.payment, s.status, s.total, s.cost_total, "
-            + "s.invoice_id, s.created_at, s.paid_at FROM sales s LEFT JOIN players p ON p.uuid = s.cashier_uuid ";
+            + "s.invoice_id, s.created_at, s.paid_at FROM sales s LEFT JOIN v_players p ON p.uuid = s.cashier_uuid ";
     private static final Sql.RowMapper<Sale> MAPPER = rs -> new Sale(rs.getLong(1), rs.getString(2), rs.getLong(3), rs.getString(4), rs.getString(5),
             rs.getString(6), rs.getString(7), rs.getLong(8), rs.getLong(9), rs.getObject(10) == null ? null : rs.getLong(10), rs.getLong(11),
             rs.getObject(12) == null ? null : rs.getLong(12));

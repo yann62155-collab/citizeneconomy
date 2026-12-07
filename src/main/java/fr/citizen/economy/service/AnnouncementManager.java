@@ -28,7 +28,7 @@ public final class AnnouncementManager {
     private static final String SELECT =
             "SELECT a.id, a.company_id, co.name, a.author_uuid, p.name, a.title, a.body, a.category, a.visibility, a.status, "
           + "a.created_at, a.updated_at, a.expires_at, a.moderated_by FROM announcements a "
-          + "JOIN companies co ON co.id = a.company_id JOIN players p ON p.uuid = a.author_uuid ";
+          + "JOIN companies co ON co.id = a.company_id JOIN v_players p ON p.uuid = a.author_uuid ";
 
     private static final Sql.RowMapper<Announcement> MAPPER = rs -> new Announcement(rs.getLong(1), rs.getLong(2), rs.getString(3),
             UUID.fromString(rs.getString(4)), rs.getString(5), rs.getString(6), rs.getString(7),

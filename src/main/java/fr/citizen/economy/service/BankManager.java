@@ -50,7 +50,7 @@ public final class BankManager {
             if (!Sql.exists(c, "SELECT 1 FROM players WHERE uuid = ?", to)) throw new EconomyException("TARGET_UNKNOWN", "Joueur destinataire inconnu.");
             String d = Validation.optional(description, 200, "Description");
             TxResult r = TransactionManager.apply(c, new TxRequest(txUuid, TxType.TRANSFER, amount, AccountRef.personal(a.id()), AccountRef.personal(to), d, a.id()));
-            if (!r.replayed()) Records.notify(c, to, "TRANSFER_RECEIVED", "Vous avez reçu " + amount + " PO de " + a.name() + ".", System.currentTimeMillis());
+            if (!r.replayed()) Records.notify(c, to, "TRANSFER_RECEIVED", "Vous avez reçu " + amount + " PO de " + PlayerManager.displayName(c, a.id()) + ".", System.currentTimeMillis());
             return r;
         });
     }
@@ -73,7 +73,7 @@ public final class BankManager {
         return db.write(c -> {
             PermissionManager.authorize(c, a, companyId, null, true);
             return TransactionManager.apply(c, new TxRequest(txUuid, TxType.TRANSFER, amount, AccountRef.personal(a.id()),
-                    AccountRef.business(companyId), "Apport de " + a.name(), a.id()));
+                    AccountRef.business(companyId), "Apport de " + PlayerManager.displayName(c, a.id()), a.id()));
         });
     }
 
@@ -82,7 +82,7 @@ public final class BankManager {
         return db.write(c -> {
             PermissionManager.authorize(c, a, companyId, Permission.MANAGE_FINANCES, true);
             return TransactionManager.apply(c, new TxRequest(txUuid, TxType.TRANSFER, amount, AccountRef.business(companyId),
-                    AccountRef.personal(a.id()), "Retrait de caisse par " + a.name(), a.id()));
+                    AccountRef.personal(a.id()), "Retrait de caisse par " + PlayerManager.displayName(c, a.id()), a.id()));
         });
     }
 

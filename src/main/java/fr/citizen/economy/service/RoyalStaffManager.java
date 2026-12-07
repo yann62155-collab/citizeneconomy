@@ -32,7 +32,7 @@ public final class RoyalStaffManager {
     public CompletableFuture<List<Staff>> list(Actor admin) {
         return db.read(c -> {
             PermissionManager.requireAdmin(admin);
-            return Sql.query(c, "SELECT s.player_uuid, p.name, s.title, s.salary, s.hired_at FROM royal_staff s JOIN players p ON p.uuid = s.player_uuid "
+            return Sql.query(c, "SELECT s.player_uuid, p.name, s.title, s.salary, s.hired_at FROM royal_staff s JOIN v_players p ON p.uuid = s.player_uuid "
                     + "ORDER BY s.hired_at, p.name", STAFF);
         });
     }
@@ -56,7 +56,7 @@ public final class RoyalStaffManager {
     public CompletableFuture<Void> update(Actor admin, UUID player, String title, long salary) {
         return db.write(c -> {
             PermissionManager.requireAdmin(admin);
-            Staff cur = Sql.one(c, "SELECT s.player_uuid, p.name, s.title, s.salary, s.hired_at FROM royal_staff s JOIN players p ON p.uuid = s.player_uuid WHERE s.player_uuid = ?", STAFF, player)
+            Staff cur = Sql.one(c, "SELECT s.player_uuid, p.name, s.title, s.salary, s.hired_at FROM royal_staff s JOIN v_players p ON p.uuid = s.player_uuid WHERE s.player_uuid = ?", STAFF, player)
                     .orElseThrow(() -> new EconomyException("NOT_FOUND", "Cet employé de la couronne est introuvable."));
             String t = title == null || title.isBlank() ? cur.title() : title(title);
             long sal = salary < 0 ? cur.salary() : salary;
