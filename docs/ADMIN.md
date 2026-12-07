@@ -127,3 +127,11 @@ Un coffre ordinaire marqué au nom d'une entreprise : seuls ses membres (patron,
 - **La banque** = la première entreprise active avec l'emblème **BAN**. Sur sa fiche : « Clients de la banque » (permission **Ouvrir les comptes**, donnée d'office aux gérants) et, pour le patron, « Taux et tarifs » (taux d'épargne en % par jour, prélèvement en %, prix du Premium).
 - **Plafond de sécurité du taux** : 1 % par jour par défaut ; un administrateur peut le changer (écran *Taux et tarifs*, bouton « Fixer le plafond »).
 - Limites connues : un versement juste avant minuit rapporte le rendement complet du jour ; pas de fermeture de Livret ; le contrôle d'intégrité des livrets est `SavingsManager.verify()` (non affiché en jeu).
+
+## Recettes de fabrication (stock)
+
+- Écran **Stock → Recettes** (en jeu et sur le panneau web). Réservé au droit « Gérer le stock » ; la lecture suit les droits de lecture du stock.
+- Une recette = un produit fabriqué (référence + quantité par fabrication) et jusqu'à 12 ingrédients (références du stock + quantités).
+- **Fabriquer** : on indique le nombre de fabrications ; les ingrédients sont retirés du stock et le produit fabriqué est ajouté, en une seule opération « tout ou rien » (s'il manque un ingrédient, rien ne bouge).
+- Le produit fabriqué entre au **coût total des ingrédients** (coût moyen pondéré) : la valeur du stock est conservée et la comptabilité n'enregistre ni gain ni perte. Les mouvements restent visibles dans la fiche de chaque produit.
+- Pas de fabrication automatique à la vente : on fabrique à la main depuis la recette.

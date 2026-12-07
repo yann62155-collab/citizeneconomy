@@ -22,6 +22,7 @@ public final class Economy {
     public final CensusManager census;
     public final RoyalStaffManager staff;
     public final StockManager stock;
+    public final RecipeManager recipes;
     public final SalesManager sales;
     public final BuybackManager buybacks;
     public final AccountingManager accounting;
@@ -46,6 +47,7 @@ public final class Economy {
         census = new CensusManager(db);
         staff = new RoyalStaffManager(db);
         stock = new StockManager(db);
+        recipes = new RecipeManager(db);
         sales = new SalesManager(db, invoices);
         buybacks = new BuybackManager(db);
         accounting = new AccountingManager(db);

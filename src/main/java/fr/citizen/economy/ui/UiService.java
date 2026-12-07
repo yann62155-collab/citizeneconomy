@@ -20,7 +20,7 @@ import java.util.function.LongSupplier;
  * metier qui revalident permissions, soldes et montants. Appeler depuis un thread de travail (appels bloquants).
  */
 public final class UiService {
-    private static final Set<String> KEEP = Set.of("id", "p", "a", "i", "d", "r", "mode", "role", "pr", "s", "per");
+    private static final Set<String> KEEP = Set.of("id", "p", "a", "i", "d", "r", "mode", "role", "pr", "s", "per", "rc");
     private static final long DAY = 86_400_000L;
     private static final int LIST = 25;
 
@@ -46,6 +46,7 @@ public final class UiService {
     /** Traite une requete du client (open ou action) et renvoie TOUJOURS une vue a afficher. */
     public View handle(Actor a, String action, Map<String, String> args) {
         String target = args.getOrDefault("_v", "main");
+        if (action.equals("recipe.delete")) target = "recipes"; // la recette n'existe plus : retour a la liste
         try {
             rateLimit(a);
             if (action.equals("open")) return render(a, args.getOrDefault("to", "main"), args, null, "info");
@@ -95,6 +96,8 @@ public final class UiService {
             case "pos" -> vPos(a, args);
             case "stock" -> vStock(a, args);
             case "stock_item" -> vStockItem(a, args);
+            case "recipes" -> vRecipes(a, args);
+            case "recipe" -> vRecipe(a, args);
             case "sales" -> vSales(a, args);
             case "buyback" -> vBuyback(a, args);
             case "sale" -> vSale(a, args);
@@ -1186,8 +1189,94 @@ public final class UiService {
                     .field("f_buy", "Prix de rachat aux joueurs, PO par unité (0 = pas de rachat)", "", 12).field("f_qty", "Quantité en stock", "", 7).field("f_min", "Seuil d'alerte", "", 7);
             b.button(b.act("Créer le produit", "stock.create"));
         }
-        b.button(ViewBuilder.nav("Retour", "company", "id", Long.toString(cid))).button(ViewBuilder.nav("Caisse", "pos", "id", Long.toString(cid)));
+        b.button(ViewBuilder.nav("Retour", "company", "id", Long.toString(cid))).button(ViewBuilder.nav("Caisse", "pos", "id", Long.toString(cid)))
+                .button(ViewBuilder.nav("Recettes", "recipes", "id", Long.toString(cid)));
         return b;
+    }
+
+    // ------------------------------------------------------------------ recettes de fabrication
+
+    private ViewBuilder vRecipes(Actor a, Map<String, String> args) {
+        long cid = lng(args, "id");
+        Company c = eco.companies.get(a, cid).join();
+        Member me = self(a, cid);
+        ViewBuilder b = vb("recipes", "Recettes — " + c.name(), args);
+        List<RecipeManager.Recipe> list = eco.recipes.list(a, cid).join();
+        b.m("Une recette consomme des produits du stock pour en fabriquer un autre. Le produit fabriqué entre en stock au coût total des ingrédients.");
+        if (list.isEmpty()) b.m("Aucune recette.");
+        for (RecipeManager.Recipe r : list) {
+            StringBuilder ing = new StringBuilder();
+            for (RecipeManager.Ingredient i : r.ingredients()) ing.append(ing.length() > 0 ? ", " : "").append(i.qty()).append(" × ").append(i.name());
+            b.line(r.name() + " → " + r.outputQty() + " × " + r.outputName() + " · " + (ing.length() == 0 ? "aucun ingrédient" : ing)
+                            + (r.active() ? " · réalisable " + r.craftable() + " fois" : " · désactivée"),
+                    !r.active() ? "m" : r.craftable() > 0 ? "n" : "r", ViewBuilder.nav("Ouvrir", "recipe", "id", Long.toString(cid), "rc", Long.toString(r.id())));
+        }
+        if (can(a, me, Permission.MANAGE_STOCK)) {
+            b.h("Nouvelle recette");
+            b.field("f_name", "Nom de la recette", "", 40).field("f_sku", "Référence du produit fabriqué (voir Stock)", "", 16).field("f_qty", "Quantité produite par fabrication", "1", 7);
+            b.button(b.act("Créer la recette", "recipe.create"));
+        }
+        b.button(ViewBuilder.nav("Stock", "stock", "id", Long.toString(cid))).button(ViewBuilder.nav("Retour", "company", "id", Long.toString(cid)));
+        return b;
+    }
+
+    private ViewBuilder vRecipe(Actor a, Map<String, String> args) {
+        long cid = lng(args, "id");
+        long rid = lng(args, "rc");
+        Member me = self(a, cid);
+        RecipeManager.Recipe r = eco.recipes.get(a, rid).join();
+        if (r.companyId() != cid) throw new EconomyException("NOT_FOUND", "Recette introuvable.");
+        ViewBuilder b = vb("recipe", r.name(), args);
+        boolean edit = can(a, me, Permission.MANAGE_STOCK);
+        b.g(r.name() + " → " + r.outputQty() + " × " + r.outputName() + " (" + r.outputSku() + ")" + (r.active() ? "" : " — désactivée"));
+        b.h("Ingrédients (par fabrication)");
+        if (r.ingredients().isEmpty()) b.m("Aucun ingrédient : ajoutez-en ci-dessous.");
+        for (RecipeManager.Ingredient i : r.ingredients()) {
+            String t = i.qty() + " × " + i.name() + " (" + i.sku() + ") — en stock : " + i.stock() + (i.stock() < i.qty() ? " · insuffisant" : "");
+            if (edit) b.line(t, i.stock() < i.qty() ? "r" : "n", b.act("Retirer", "recipe.ing.del", "rc", Long.toString(rid), "pr", Long.toString(i.productId())));
+            else b.line(t, i.stock() < i.qty() ? "r" : "n");
+        }
+        b.n("Réalisable " + r.craftable() + " fois avec le stock actuel.");
+        if (edit) {
+            b.h("Ajouter / modifier un ingrédient");
+            b.field("f_sku", "Référence du produit consommé", "", 16).field("f_iqty", "Quantité par fabrication", "1", 7);
+            b.button(b.act("Enregistrer l'ingrédient", "recipe.ing.set", "rc", Long.toString(rid)));
+            b.h("Fabriquer");
+            b.field("f_times", "Nombre de fabrications", "1", 5);
+            b.button(ViewBuilder.confirm(b.act("Fabriquer", "recipe.craft", "rc", Long.toString(rid)), "Consommer les ingrédients du stock et fabriquer ?"));
+            b.h("Fiche");
+            b.field("f_rname", "Nom", r.name(), 40).field("f_rqty", "Quantité produite par fabrication", Long.toString(r.outputQty()), 7);
+            b.button(b.act("Enregistrer la fiche", "recipe.update", "rc", Long.toString(rid)))
+                    .button(b.act(r.active() ? "Désactiver" : "Réactiver", "recipe.toggle", "rc", Long.toString(rid)))
+                    .button(ViewBuilder.confirm(b.act("Supprimer", "recipe.delete", "rc", Long.toString(rid)), "Supprimer cette recette ?"));
+        }
+        b.button(ViewBuilder.nav("Retour", "recipes", "id", Long.toString(cid)));
+        return b;
+    }
+
+    private String recipeAction(Actor a, String action, Map<String, String> g) {
+        long cid = lng(g, "id");
+        switch (action) {
+            case "recipe.create" -> {
+                eco.recipes.create(a, cid, arg(g, "f_name"), arg(g, "f_sku"), qty(arg(g, "f_qty"), "Quantité", false)).join();
+                return "Recette créée : ouvrez-la pour ajouter les ingrédients.";
+            }
+            case "recipe.update" -> { eco.recipes.update(a, lng(g, "rc"), arg(g, "f_rname"), qty(arg(g, "f_rqty"), "Quantité", false)).join(); return "Fiche enregistrée."; }
+            case "recipe.toggle" -> {
+                RecipeManager.Recipe r = eco.recipes.get(a, lng(g, "rc")).join();
+                eco.recipes.setActive(a, r.id(), !r.active()).join();
+                return r.active() ? "Recette désactivée." : "Recette réactivée.";
+            }
+            case "recipe.delete" -> { eco.recipes.delete(a, lng(g, "rc")).join(); return "Recette supprimée."; }
+            case "recipe.ing.set" -> { eco.recipes.setIngredient(a, lng(g, "rc"), arg(g, "f_sku"), qty(arg(g, "f_iqty"), "Quantité", false)).join(); return "Ingrédient enregistré."; }
+            case "recipe.ing.del" -> { eco.recipes.removeIngredient(a, lng(g, "rc"), lng(g, "pr")).join(); return "Ingrédient retiré."; }
+            case "recipe.craft" -> {
+                long times = qty(arg(g, "f_times"), "Nombre de fabrications", false);
+                long made = eco.recipes.craft(a, lng(g, "rc"), times).join();
+                return made + " produit(s) fabriqué(s) : ingrédients retirés du stock, produit ajouté.";
+            }
+            default -> throw new EconomyException("BAD_ACTION", "Action inconnue.");
+        }
     }
 
     private ViewBuilder vStockItem(Actor a, Map<String, String> args) {
@@ -1458,6 +1547,7 @@ public final class UiService {
             // --- compte personnel
             case "pos.add", "pos.sub", "pos.del", "pos.clear", "pos.checkout" -> saleAction(a, action, g);
             case "stock.create", "stock.update", "stock.toggle", "stock.restock", "stock.adjust", "stock.loss" -> stockAction(a, action, g);
+            case "recipe.create", "recipe.update", "recipe.toggle", "recipe.delete", "recipe.ing.set", "recipe.ing.del", "recipe.craft" -> recipeAction(a, action, g);
             case "buyback.price" -> {
                 StockManager.Product p = eco.stock.get(a, lng(g, "pr")).join();
                 eco.stock.update(a, p.id(), p.name(), p.price(), p.minStock(), p.active(), p.marginBp(), amountOrZero(arg(g, "f_buy"))).join();
