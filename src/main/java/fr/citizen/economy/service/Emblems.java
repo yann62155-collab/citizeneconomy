@@ -13,11 +13,12 @@ public final class Emblems {
 
     public static final List<Emblem> ALL = List.of(
             new Emblem("FOR", "forgeron", "Forgeron", "armures, lettres beuglantes, cartons"),
-            new Emblem("MEN", "menuisier", "Menuisier", "lettres beuglantes, colis, portes à clé, clés"),
+            new Emblem("MEN", "menuisier", "Menuisier", "lettres beuglantes, colis, portes à clé, clés, arcs, flèches, sacs, tonneaux et verres à bière"),
             new Emblem("RES", "restaurant", "Restaurant", "toute la nourriture"),
             new Emblem("TAV", "taverne", "Taverne", "toute la nourriture et les boissons"),
             new Emblem("POT", "potionniste", "Potionniste", "potions et totems"),
             new Emblem("POI", "poissonnier", "Poissonnier", "préparation du poisson"),
+            new Emblem("CON", "concessionnaire", "Concessionnaire", "Create, Create Aeronautics, Immersive Aircraft : fabriquer, poser, utiliser, piloter"),
             new Emblem("HOP", "hopital", "Hôpital", "soins des blessés réservés à ses membres (Citizen Médical)"),
             new Emblem("BAN", "banque", "Banque", "aucune restriction"),
             new Emblem("AUC", "aucun", "Aucun", "aucune restriction"));
