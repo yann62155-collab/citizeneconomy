@@ -46,7 +46,7 @@ public final class RoyalStaffManager {
             Records.touchPlayer(c, player, name, now);
             if (isStaff(c, player)) throw new EconomyException("ALREADY_STAFF", name + " est déjà employé de la couronne.");
             Sql.update(c, "INSERT INTO royal_staff(player_uuid,title,salary,hired_at) VALUES (?,?,?,?)", player, t, salary, now);
-            Records.audit(c, admin.id(), "ROYAL_STAFF_HIRE", "PLAYER", player, t + ", " + salary + " PO", now);
+            Records.audit(c, admin.id(), "ROYAL_STAFF_HIRE", "PLAYER", player, t + ", " + fr.citizen.economy.service.Monnaie.ecus(salary), now);
             Records.notify(c, player, "ROYAL_STAFF", "Vous êtes maintenant employé de la couronne (" + t + "). Vous pouvez réaliser le recensement : /recensement.", now);
             return null;
         });
@@ -63,7 +63,7 @@ public final class RoyalStaffManager {
             checkSalary(sal);
             long now = System.currentTimeMillis();
             Sql.update(c, "UPDATE royal_staff SET title = ?, salary = ? WHERE player_uuid = ?", t, sal, player);
-            Records.audit(c, admin.id(), "ROYAL_STAFF_EDIT", "PLAYER", player, t + ", " + sal + " PO", now);
+            Records.audit(c, admin.id(), "ROYAL_STAFF_EDIT", "PLAYER", player, t + ", " + fr.citizen.economy.service.Monnaie.ecus(sal), now);
             return null;
         });
     }
@@ -83,6 +83,6 @@ public final class RoyalStaffManager {
     static String title(String s) { return Validation.text(s == null || s.isBlank() ? "Agent de la couronne" : s, 2, MAX_TITLE, "Titre"); }
 
     static void checkSalary(long salary) {
-        if (salary < 0 || salary > MAX_SALARY) throw new EconomyException("BAD_AMOUNT", "Salaire invalide (0 à " + MAX_SALARY + " PO).");
+        if (salary < 0 || salary > MAX_SALARY) throw new EconomyException("BAD_AMOUNT", "Salaire invalide (0 à " + fr.citizen.economy.service.Monnaie.ecus(MAX_SALARY) + ").");
     }
 }

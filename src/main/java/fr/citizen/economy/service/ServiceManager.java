@@ -100,12 +100,12 @@ public final class ServiceManager {
             long promised = Sql.scalar(c, "SELECT COALESCE(SUM(reward),0) FROM service_requests WHERE company_id = ? AND status IN ('OPEN','ACCEPTED')", companyId);
             long balance = Sql.scalar(c, "SELECT balance FROM business_accounts WHERE company_id = ?", companyId);
             if (promised + reward > balance)
-                throw new EconomyException("INSUFFICIENT_FUNDS", "La caisse de l'entreprise (" + balance + " PO) ne couvre pas toutes les récompenses promises ("
-                        + (promised + reward) + " PO avec cette demande).");
+                throw new EconomyException("INSUFFICIENT_FUNDS", "La caisse de l'entreprise (" + fr.citizen.economy.service.Monnaie.ecus(balance) + ") ne couvre pas toutes les récompenses promises ("
+                        + fr.citizen.economy.service.Monnaie.ecus((promised + reward)) + " avec cette demande).");
             long now = clock.getAsLong();
             long rid = Sql.insert(c, "INSERT INTO service_requests(company_id,block_id,block_label,qty,reward,note,status,created_by,created_at) VALUES (?,?,?,?,?,?,'OPEN',?,?)",
                     companyId, id, label, qty, reward, n, actor.id(), now);
-            Records.audit(c, actor.id(), "SERVICE_CREATED", "service", rid, qty + " × " + label + " contre " + reward + " PO", now);
+            Records.audit(c, actor.id(), "SERVICE_CREATED", "service", rid, qty + " × " + label + " contre " + fr.citizen.economy.service.Monnaie.ecus(reward), now);
             return rid;
         });
     }
@@ -158,9 +158,9 @@ public final class ServiceManager {
                     TxType.TRANSFER, r.reward(), AccountRef.business(r.companyId()), AccountRef.personal(r.worker()),
                     "Service n°" + id + " : " + r.qty() + " × " + r.blockLabel(), actor.id()));
             Sql.update(c, "UPDATE service_requests SET status = 'PAID', closed_at = ?, paid_tx_id = ? WHERE id = ?", now, tx.id(), id);
-            Records.audit(c, actor.id(), "SERVICE_PAID", "service", id, r.reward() + " PO", now);
+            Records.audit(c, actor.id(), "SERVICE_PAID", "service", id, fr.citizen.economy.service.Monnaie.ecus(r.reward()), now);
             Records.notify(c, r.worker(), "SERVICE", "« " + r.companyName() + " » a validé votre service n°" + id + " (" + r.qty() + " × " + r.blockLabel() + ") : "
-                    + r.reward() + " PO versés sur votre compte.", now);
+                    + fr.citizen.economy.service.Monnaie.ecus(r.reward()) + " versés sur votre compte.", now);
             return tx;
         });
     }

@@ -41,12 +41,11 @@ public final class PayrollManager {
                     TxResult r = TransactionManager.apply(c, new TxRequest(royalSalaryTxId(player, periodKey), TxType.ROYAL_EXPENSE, salary,
                             AccountRef.treasury(), AccountRef.personal(player), "Salaire de la couronne", null));
                     if (r.replayed()) already++;
-                    else { paid++; Records.notify(c, player, "SALARY_PAID", "Salaire de la couronne reçu : " + salary + " PO.", now); }
+                    else { paid++; Records.notify(c, player, "SALARY_PAID", "Salaire de la couronne reçu : " + fr.citizen.economy.service.Monnaie.ecus(salary) + ".", now); }
                 } catch (EconomyException e) {
                     if (e.code().equals("BASIC_LIMIT")) {
                         unpaid++;
-                        Records.notify(c, player, "SALARY_UNPAID", "Salaire de la couronne non versé : votre compte basique est plein (" + SavingsManager.BASIC_LIMIT
-                                + " PO). Demandez un compte Premium à la banque.", now);
+                        Records.notify(c, player, "SALARY_UNPAID", "Salaire de la couronne non versé : votre compte basique est plein (" + fr.citizen.economy.service.Monnaie.ecus(SavingsManager.BASIC_LIMIT) + "). Demandez un compte Premium à la banque.", now);
                         continue;
                     }
                     if (!e.code().equals("INSUFFICIENT_FUNDS")) throw e;
@@ -75,14 +74,14 @@ public final class PayrollManager {
                     else {
                         paid++;
                         total += m.salary();
-                        Records.notify(c, m.player(), "SALARY_PAID", "Salaire reçu de « " + co.name() + " » : " + m.salary() + " PO.", now);
+                        Records.notify(c, m.player(), "SALARY_PAID", "Salaire reçu de « " + co.name() + " » : " + fr.citizen.economy.service.Monnaie.ecus(m.salary()) + ".", now);
                     }
                 } catch (EconomyException e) {
                     if (e.code().equals("BASIC_LIMIT")) {
                         unpaid++;
                         unpaidNames.add(m.name() + " (compte plein)");
-                        Records.notify(c, m.player(), "SALARY_UNPAID", "Salaire de " + m.salary() + " PO non versé par « " + co.name()
-                                + " » : votre compte basique est plein (" + SavingsManager.BASIC_LIMIT + " PO). Demandez un compte Premium à la banque.", now);
+                        Records.notify(c, m.player(), "SALARY_UNPAID", "Salaire de " + fr.citizen.economy.service.Monnaie.ecus(m.salary()) + " non versé par « " + co.name()
+                                + " » : votre compte basique est plein (" + fr.citizen.economy.service.Monnaie.ecus(SavingsManager.BASIC_LIMIT) + "). Demandez un compte Premium à la banque.", now);
                         continue;
                     }
                     if (!e.code().equals("INSUFFICIENT_FUNDS")) throw e;

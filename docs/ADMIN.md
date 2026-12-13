@@ -1,7 +1,7 @@
 # Documentation administrateur
 
 ## Monnaie
-PO, plus petite unité 1. Pièces : bronze 1, argent 10, or 100, platine 1000. Au dépôt, le mod retire les pièces nécessaires (petites d'abord) et **rend la monnaie en plus grosses pièces**. Au retrait, il donne le montant en plus grosses pièces ; si l'inventaire est plein, le reste tombe au sol.
+L'écu, plus petite unité 1. Pièces : bronze 1, argent 10, or 100, platine 1000. Au dépôt, le mod retire les pièces nécessaires (petites d'abord) et **rend la monnaie en plus grosses pièces**. Au retrait, il donne le montant en plus grosses pièces ; si l'inventaire est plein, le reste tombe au sol.
 
 ## Menu d'administration (`/ceconomy admin`)
 Tableau de bord, puis :
@@ -79,7 +79,7 @@ Le mod ouvre un site de gestion des entreprises, avec les mêmes écrans et les 
 
 ## Personnel du royaume et recensement
 
-**Employés de la couronne** : Administration → *Personnel du royaume* (ou panneau web du Conseil royal). Recruter un joueur (pseudo ou n° de hibou), lui donner un titre (ex. Greffier) et un salaire en PO par période de paie. Le salaire est versé par la **trésorerie royale** à chaque paie, une seule fois par période, comme les salaires d'entreprise. Si la trésorerie est vide, le salaire est impayé et l'employé est prévenu.
+**Employés de la couronne** : Administration → *Personnel du royaume* (ou panneau web du Conseil royal). Recruter un joueur (pseudo ou n° de hibou), lui donner un titre (ex. Greffier) et un salaire en écus par période de paie. Le salaire est versé par la **trésorerie royale** à chaque paie, une seule fois par période, comme les salaires d'entreprise. Si la trésorerie est vide, le salaire est impayé et l'employé est prévenu.
 
 **Recensement** : seuls les employés de la couronne, les admins et le Conseil royal peuvent recenser. `/recensement` est refusée aux autres joueurs. L'agent ouvre la liste des citoyens, remplit la fiche (prénom, nom, âge, profession facultative), enregistre puis valide. Un joueur voit seulement sa propre fiche, sans pouvoir la modifier.
 
@@ -125,9 +125,9 @@ Un coffre ordinaire marqué au nom d'une entreprise : seuls ses membres (patron,
 
 ## Banque : comptes basique / Premium et Livret A
 
-- **Compte basique** : gratuit et créé automatiquement pour tous. **Plafond 2 000 PO** : une entrée d'argent (dépôt, virement, salaire, paiement…) qui ferait dépasser 2 000 PO est **refusée** avec un message clair. Les soldes déjà supérieurs ne sont pas touchés, mais ne peuvent plus rien recevoir. Un salaire que le compte ne peut pas recevoir reste **impayé** (le salarié est notifié, la paie continue pour les autres).
+- **Compte basique** : gratuit et créé automatiquement pour tous. **Plafond 2 000 écus** : une entrée d'argent (dépôt, virement, salaire, paiement…) qui ferait dépasser 2 000 écus est **refusée** avec un message clair. Les soldes déjà supérieurs ne sont pas touchés, mais ne peuvent plus rien recevoir. Un salaire que le compte ne peut pas recevoir reste **impayé** (le salarié est notifié, la paie continue pour les autres).
 - **Compte Premium** : aucune limite. Ouvert par le personnel de la banque ; le prix fixé par le patron est prélevé sur le compte du joueur et versé à la banque.
-- **Livret A** : plafond **20 000 PO**. Le joueur verse / retire depuis l'écran *Banque* (boutons « Verser sur le Livret » / « Retirer du Livret »). Le retrait vers le compte est soumis au plafond du compte basique.
+- **Livret A** : plafond **20 000 écus**. Le joueur verse / retire depuis l'écran *Banque* (boutons « Verser sur le Livret » / « Retirer du Livret »). Le retrait vers le compte est soumis au plafond du compte basique.
 - **Rendement** : versé **chaque jour** (fuseau `tax.zone`) par le **Trésor royal** ; la banque garde le **prélèvement** (% du rendement). Si le Trésor est insuffisant, le rendement du jour est sauté (pas de dette). Rattrapage maximum : 7 jours après une panne.
 - **La banque** = la première entreprise active avec l'emblème **BAN**. Sur sa fiche : « Clients de la banque » (permission **Ouvrir les comptes**, donnée d'office aux gérants) et, pour le patron, « Taux et tarifs » (taux d'épargne en % par jour, prélèvement en %, prix du Premium).
 - **Plafond de sécurité du taux** : 1 % par jour par défaut ; un administrateur peut le changer (écran *Taux et tarifs*, bouton « Fixer le plafond »).
@@ -143,10 +143,10 @@ Un coffre ordinaire marqué au nom d'une entreprise : seuls ses membres (patron,
 
 ## Demandes de service (blocs contre récompense)
 Une entreprise peut demander des blocs aux joueurs : fiche de l'entreprise → **Services** → **Demander un service** (portail web aussi).
-1. Le **patron ou un gérant** (droit « Gérer les finances ») cherche un bloc parmi **tous les blocs du serveur** (vanilla et mods qui ont une forme d'objet ; on cherche par nom anglais ou identifiant : `oak log`, `iron`, `citizenchasse`...), puis indique la **quantité**, la **récompense** en PO et une précision facultative.
+1. Le **patron ou un gérant** (droit « Gérer les finances ») cherche un bloc parmi **tous les blocs du serveur** (vanilla et mods qui ont une forme d'objet ; on cherche par nom anglais ou identifiant : `oak log`, `iron`, `citizenchasse`...), puis indique la **quantité**, la **récompense** en écus et une précision facultative.
 2. La demande apparaît pour tous les joueurs dans **Services demandés** (menu principal). Un joueur l'**accepte** (3 services en cours maximum par joueur ; il peut **abandonner**, la demande redevient ouverte). On ne peut pas accepter sa propre demande.
 3. Le joueur **apporte les blocs au patron** en main propre. Le patron appuie sur **Valider** : un **virement de la caisse de l'entreprise vers le compte du joueur** est fait, le joueur est prévenu. Le patron peut aussi **Annuler** une demande ouverte ou acceptée. Le patron ne peut pas valider son propre service.
 - Le mod **ne contrôle pas l'inventaire** : c'est le patron qui confirme avoir reçu les blocs.
-- La **caisse doit couvrir toutes les récompenses promises** (demandes ouvertes + acceptées) au moment de publier. Si la caisse est vide ou si le compte du joueur est plein (compte basique à 2000 PO) au moment de valider, le paiement est refusé et la demande reste « acceptée » : on peut revalider après avoir réglé le problème.
+- La **caisse doit couvrir toutes les récompenses promises** (demandes ouvertes + acceptées) au moment de publier. Si la caisse est vide ou si le compte du joueur est plein (compte basique à 2000 écus) au moment de valider, le paiement est refusé et la demande reste « acceptée » : on peut revalider après avoir réglé le problème.
 - Comptabilité : le virement est classé en « 607 Achats et services » dans le journal et le compte de résultat. Ce n'est pas un salaire (non imposé comme tel).
 - Limites : 30 demandes en cours par entreprise, 100 000 blocs par demande. Les noms de blocs sont affichés en anglais (le serveur n'a pas les fichiers de langue).

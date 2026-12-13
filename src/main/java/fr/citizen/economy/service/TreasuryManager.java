@@ -34,9 +34,9 @@ public final class TreasuryManager {
             TxResult r = TransactionManager.apply(c, new TxRequest(txUuid, TxType.ROYAL_EXPENSE, amount, AccountRef.treasury(), target, why, admin.id()));
             if (!r.replayed()) {
                 long now = System.currentTimeMillis();
-                Records.audit(c, admin.id(), "ROYAL_EXPENSE", target.type().name().toLowerCase(), target.id(), amount + " PO : " + why, now);
+                Records.audit(c, admin.id(), "ROYAL_EXPENSE", target.type().name().toLowerCase(), target.id(), fr.citizen.economy.service.Monnaie.ecus(amount) + " : " + why, now);
                 if (target.type() == AccountType.PERSONAL)
-                    Records.notify(c, UUID.fromString(target.id()), "ROYAL_PAYMENT", "Versement royal de " + amount + " PO : " + why, now);
+                    Records.notify(c, UUID.fromString(target.id()), "ROYAL_PAYMENT", "Versement royal de " + fr.citizen.economy.service.Monnaie.ecus(amount) + " : " + why, now);
             }
             return r;
         });
@@ -48,7 +48,7 @@ public final class TreasuryManager {
             PermissionManager.requireAdmin(admin);
             String why = Validation.text(reason, 3, 200, "Motif");
             TxResult r = TransactionManager.apply(c, new TxRequest(txUuid, TxType.ROYAL_REVENUE, amount, AccountRef.cash(), AccountRef.treasury(), why, admin.id()));
-            if (!r.replayed()) Records.audit(c, admin.id(), "ROYAL_REVENUE", "treasury", "1", amount + " PO : " + why, System.currentTimeMillis());
+            if (!r.replayed()) Records.audit(c, admin.id(), "ROYAL_REVENUE", "treasury", "1", fr.citizen.economy.service.Monnaie.ecus(amount) + " : " + why, System.currentTimeMillis());
             return r;
         });
     }

@@ -1,8 +1,8 @@
 {
-  "item.citizeneconomy.coin_bronze": "Pièce de bronze (1 PO)",
-  "item.citizeneconomy.coin_silver": "Pièce d'argent (10 PO)",
-  "item.citizeneconomy.coin_gold": "Pièce d'or (100 PO)",
-  "item.citizeneconomy.coin_platinum": "Pièce de platine (1000 PO)",
+  "item.citizeneconomy.coin_bronze": "Pièce de bronze (1 écu)",
+  "item.citizeneconomy.coin_silver": "Pièce d'argent (10 écus)",
+  "item.citizeneconomy.coin_gold": "Pièce d'or (100 écus)",
+  "item.citizeneconomy.coin_platinum": "Pièce de platine (1000 écus)",
   "itemGroup.citizeneconomy": "Citizen Economy",
   "key.citizeneconomy.open": "Ouvrir le menu économique",
   "key.categories.citizeneconomy": "Citizen Economy"

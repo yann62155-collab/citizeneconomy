@@ -61,7 +61,7 @@ class RecipeTest {
         assertEquals(46, eco.stock.get(boss, eau).join().stock());
         StockManager.Product p = eco.stock.get(boss, pain).join();
         assertEquals(8, p.stock());
-        // cout de 2 fabrications : 2*(5*6 + 2*1) = 64 PO pour 8 pains -> 8 PO l'unite
+        // cout de 2 fabrications : 2*(5*6 + 2*1) = 64 écus pour 8 pains -> 8 écus l'unite
         assertEquals(8, p.cost());
         long valueAfter = eco.stock.get(boss, farine).join().value() + eco.stock.get(boss, eau).join().value() + p.value();
         assertEquals(valueBefore, valueAfter);

@@ -13,7 +13,7 @@ import net.neoforged.neoforge.registries.DeferredHolder;
 import net.neoforged.neoforge.registries.DeferredItem;
 import net.neoforged.neoforge.registries.DeferredRegister;
 
-/** Pieces physiques : bronze 1, argent 10, or 100, platine 1000 PO. */
+/** Pieces physiques : bronze 1, argent 10, or 100, platine 1000 écus. */
 public final class ModItems {
     public static final DeferredRegister.Items ITEMS = DeferredRegister.createItems(CitizenEconomy.MOD_ID);
     public static final DeferredRegister<CreativeModeTab> TABS = DeferredRegister.create(Registries.CREATIVE_MODE_TAB, CitizenEconomy.MOD_ID);

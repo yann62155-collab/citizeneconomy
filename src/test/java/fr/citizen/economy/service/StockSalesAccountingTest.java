@@ -229,7 +229,7 @@ class StockSalesAccountingTest {
         employees.setPermissions(alice, cid, bob.id(), Permission.MANAGE_STOCK.bit()).join();
         assertEquals("FORBIDDEN", code(() -> buybacks.buy(bob, fer, bob.id(), 5).join()));          // pas de rachat a soi-meme
         assertEquals("BAD_QTY", code(() -> buybacks.buy(bob, fer, carl.id(), 0).join()));
-        // 20 lingots a 6 PO = 120 PO payes a Carl, stock +20, cout moyen = 6
+        // 20 lingots a 6 écus = 120 écus payes a Carl, stock +20, cout moyen = 6
         long before = bank.personalBalance(carl).join();
         long id = buybacks.buy(bob, fer, carl.id(), 20).join();
         assertEquals(before + 120, bank.personalBalance(carl).join());

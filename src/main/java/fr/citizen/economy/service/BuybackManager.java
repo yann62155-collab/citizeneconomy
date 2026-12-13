@@ -55,8 +55,8 @@ public final class BuybackManager {
             TransactionManager.apply(c, new TxRequest(txId(id), TxType.TRANSFER, total, AccountRef.business(p.companyId()), AccountRef.personal(seller),
                     "Rachat " + number + " : " + qty + " × " + p.name(), actor.id()));
             StockManager.receive(c, p, qty, p.buyback(), number, "buyback", id, actor, now);
-            Records.audit(c, actor.id(), "BUYBACK", "buyback", id, number + " " + qty + " × " + p.name() + " = " + total + " PO", now);
-            Records.notify(c, seller, "BUYBACK", "« " + a.company().name() + " » vous a racheté " + qty + " × " + p.name() + " : " + total + " PO (facture " + number + ").", now);
+            Records.audit(c, actor.id(), "BUYBACK", "buyback", id, number + " " + qty + " × " + p.name() + " = " + fr.citizen.economy.service.Monnaie.ecus(total), now);
+            Records.notify(c, seller, "BUYBACK", "« " + a.company().name() + " » vous a racheté " + qty + " × " + p.name() + " : " + fr.citizen.economy.service.Monnaie.ecus(total) + " (facture " + number + ").", now);
             return id;
         });
     }

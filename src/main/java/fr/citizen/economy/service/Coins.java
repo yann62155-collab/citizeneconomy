@@ -1,6 +1,6 @@
 package fr.citizen.economy.service;
 
-/** Denominations des pieces physiques (valeurs validees : 1 / 10 / 100 / 1000 PO). */
+/** Denominations des pieces physiques (valeurs validees : 1 / 10 / 100 / 1000 écus). */
 public final class Coins {
     public enum Denomination {
         PLATINE(1000), OR(100), ARGENT(10), BRONZE(1);

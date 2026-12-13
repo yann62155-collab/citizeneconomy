@@ -154,7 +154,7 @@ public final class UiService {
             if (i > 0 && (s.length() - i) % 3 == 0) b.append(' ');
             b.append(s.charAt(i));
         }
-        return (v < 0 ? "-" : "") + b + " PO";
+        return (v < 0 ? "-" : "") + b + (Math.abs(v) <= 1 ? " écu" : " écus");
     }
 
     private static String clip(String s, int max) { return s == null ? "" : (s.length() <= max ? s : s.substring(0, Math.max(0, max - 1)) + "…"); }
@@ -222,7 +222,7 @@ public final class UiService {
 
     /** Montant entier strictement positif (espaces tolérés). */
     static long amount(String s) {
-        String t = s == null ? "" : s.replaceAll("[\\s\\u00a0\\u202f]", "").replace("PO", "").replace("po", "");
+        String t = s == null ? "" : s.replaceAll("[\\s\\u00a0\\u202f]", "").replace("écus", "").replace("écu", "").replace("PO", "").replace("po", "");
         if (!t.matches("\\d{1,13}")) throw new EconomyException("BAD_AMOUNT", "Montant invalide (nombre entier positif attendu).");
         long v = Long.parseLong(t);
         if (v <= 0) throw new EconomyException("BAD_AMOUNT", "Le montant doit être supérieur à 0.");
@@ -342,7 +342,7 @@ public final class UiService {
         b.g("Solde personnel : " + money(bal));
         if (unread > 0) b.r("Notifications non lues : " + unread); else b.m("Aucune nouvelle notification.");
         b.blank();
-        b.m("Pièces : bronze 1 · argent 10 · or 100 · platine 1 000 PO");
+        b.m("Pièces : bronze 1 · argent 10 · or 100 · platine 1 000 écus");
         b.button(ViewBuilder.nav("Banque", "bank")).button(ViewBuilder.nav("Mes entreprises", "companies"))
                 .button(ViewBuilder.nav("Annonces", "board")).button(ViewBuilder.nav("Services demandés", "svc_board")).button(ViewBuilder.nav("Mes factures", "invoices"))
                 .button(ViewBuilder.nav("Mes impôts", "tax")).button(ViewBuilder.nav("Notifications", "notifs"))
@@ -374,7 +374,7 @@ public final class UiService {
         }
         b.h("Dernières opérations");
         historyLines(b, eco.bank.personalHistory(a, 12, 0).join());
-        b.field("f_amount", "Montant (PO)", "", 14).field("f_target", "Destinataire (" + (hibou.available() ? "nom RP ou n° de hibou" : "nom RP") + ")", "", 32).field("f_desc", "Description", "", 80);
+        b.field("f_amount", "Montant (écus)", "", 14).field("f_target", "Destinataire (" + (hibou.available() ? "nom RP ou n° de hibou" : "nom RP") + ")", "", 32).field("f_desc", "Description", "", 80);
         b.button(ViewBuilder.nav("Retour", "main")).button(b.act("Déposer", "bank.deposit")).button(b.act("Retirer", "bank.withdraw")).button(b.act("Virer", "bank.transfer"));
         if (lv.isPresent()) b.button(b.act("Verser sur le Livret", "bank.sav.deposit")).button(b.act("Retirer du Livret", "bank.sav.withdraw"));
         return b;
@@ -418,7 +418,7 @@ public final class UiService {
         b.m("Prix du Premium : payé par le joueur à la banque à l'ouverture.");
         b.field("f_rate", "Taux d'épargne du Livret A, % par jour", rateText(r.rateBp()), 7)
                 .field("f_fee", "Prélèvement de la banque, % du rendement", rateText(r.feeBp()), 7)
-                .field("f_price", "Prix du compte Premium (PO)", Long.toString(r.premiumPrice()), 12);
+                .field("f_price", "Prix du compte Premium (écus)", Long.toString(r.premiumPrice()), 12);
         b.button(ViewBuilder.nav("Retour", "company", "id", Long.toString(bank))).button(b.act("Enregistrer", "bank.rates.save"));
         if (a.admin()) {
             b.field("f_max", "Administrateur : plafond du taux, % par jour", rateText(r.maxRateBp()), 7);
@@ -520,7 +520,7 @@ public final class UiService {
             }
         }
         if (manage) b.field("f_player", "Citoyen à recruter (" + (hibou.available() ? "nom RP ou n° de hibou" : "nom RP") + ")", "", 32);
-        if (manage || can(a, me, Permission.MANAGE_SALARIES)) b.field("f_salary", "Salaire (PO par période)", "", 14);
+        if (manage || can(a, me, Permission.MANAGE_SALARIES)) b.field("f_salary", "Salaire (écus par période)", "", 14);
         if (manage) b.field("f_grade", "Grade", "", 32);
         b.button(ViewBuilder.nav("Retour", a.admin() && me == null ? "adm_companies" : "company", "id", Long.toString(cid)));
         if (manage) b.button(b.act("Recruter", "emp.hire"));
@@ -569,7 +569,7 @@ public final class UiService {
         b.g("Solde : " + money(eco.bank.businessBalance(a, cid).join()));
         b.h("Historique financier");
         historyLines(b, eco.bank.businessHistory(a, cid, 12, 0).join());
-        b.field("f_amount", "Montant (PO)", "", 14);
+        b.field("f_amount", "Montant (écus)", "", 14);
         if (can(a, me, Permission.MANAGE_FINANCES)) b.field("f_target", "Payer à : " + (hibou.available() ? "nom RP ou n° de hibou" : "nom RP") + " ou @Entreprise / @matricule", "", 32).field("f_desc", "Description", "", 80);
         b.button(ViewBuilder.nav("Retour", "company", "id", Long.toString(cid))).button(b.act("Apport (mon compte → caisse)", "cbank.deposit"));
         if (can(a, me, Permission.MANAGE_FINANCES)) b.button(b.act("Retrait (caisse → mon compte)", "cbank.withdraw")).button(b.act("Payer", "cbank.pay"));
@@ -720,7 +720,7 @@ public final class UiService {
         }
         boolean issue = me != null && can(a, me, Permission.ISSUE_INVOICES);
         if (issue) b.field("f_target", hibou.available() ? "Destinataire : n° de hibou ou nom RP (joueur), nom / matricule (entreprise)" : "Destinataire : nom RP (joueur), nom ou matricule (entreprise)", "", 32).field("f_desc", "Description", "", 120)
-                .field("f_amount", "Montant (PO)", "", 14).field("f_due", "Échéance en jours (facultatif)", "", 3);
+                .field("f_amount", "Montant (écus)", "", 14).field("f_due", "Échéance en jours (facultatif)", "", 3);
         b.button(ViewBuilder.nav("Retour", "company", "id", Long.toString(cid)));
         if (issue) b.button(b.act(hibou.available() ? "Facturer un joueur (n° hibou)" : "Facturer un joueur", "inv.create", "kind", "player")).button(b.act("Facturer une entreprise", "inv.create", "kind", "company"));
         return b;
@@ -901,7 +901,7 @@ public final class UiService {
         b.g("Total : entrées " + money(in) + " · sorties " + money(out));
         b.h("Historique");
         historyLines(b, eco.treasury.history(a, 10, 0).join());
-        b.field("f_amount", "Montant (PO)", "", 14).field("f_target", "Bénéficiaire : " + (hibou.available() ? "nom RP ou n° de hibou" : "nom RP") + " ou @Entreprise / @matricule", "", 32).field("f_reason", "Motif (obligatoire)", "", 120);
+        b.field("f_amount", "Montant (écus)", "", 14).field("f_target", "Bénéficiaire : " + (hibou.available() ? "nom RP ou n° de hibou" : "nom RP") + " ou @Entreprise / @matricule", "", 32).field("f_reason", "Motif (obligatoire)", "", 120);
         b.button(ViewBuilder.nav("Retour", "admin")).button(ViewBuilder.confirm(b.act("Verser au bénéficiaire", "adm.spend", "to", "target"), "Effectuer cette dépense royale ?"))
                 .button(ViewBuilder.confirm(b.act("Retirer en espèces", "adm.spend", "to", "cash"), "Retirer ces fonds en pièces ?")).button(b.act("Revenu en espèces", "adm.revenue"));
         return b;
@@ -962,7 +962,7 @@ public final class UiService {
                     ViewBuilder.confirm(b.act("Renvoyer", "adm.staff.fire", "p", pid), "Renvoyer " + s.name() + " de la couronne ?"));
         }
         b.field("f_player", "Citoyen (nom RP ou n° de hibou)", "", 32).field("f_title", "Titre (ex. Greffier, Scribe)", "", RoyalStaffManager.MAX_TITLE)
-                .field("f_salary", "Salaire (PO par période)", "", 14);
+                .field("f_salary", "Salaire (écus par période)", "", 14);
         b.button(ViewBuilder.nav("Retour", "admin")).button(b.act("Recruter", "adm.staff.hire"));
         return b;
     }
@@ -1250,9 +1250,9 @@ public final class UiService {
         }
         if (can(a, me, Permission.MANAGE_STOCK)) {
             b.h("Nouveau produit");
-            b.field("f_sku", "Référence (facultatif)", "", 16).field("f_name", "Nom", "", 40).field("f_price", "Prix de vente (PO)", "", 12)
-                    .field("f_cost", "Coût d'achat unitaire (PO)", "", 12).field("f_margin", "Marge en % sur le coût (vide = prix fixe saisi ci-dessus)", "", 7)
-                    .field("f_buy", "Prix de rachat aux joueurs, PO par unité (0 = pas de rachat)", "", 12).field("f_qty", "Quantité en stock", "", 7).field("f_min", "Seuil d'alerte", "", 7);
+            b.field("f_sku", "Référence (facultatif)", "", 16).field("f_name", "Nom", "", 40).field("f_price", "Prix de vente (écus)", "", 12)
+                    .field("f_cost", "Coût d'achat unitaire (écus)", "", 12).field("f_margin", "Marge en % sur le coût (vide = prix fixe saisi ci-dessus)", "", 7)
+                    .field("f_buy", "Prix de rachat aux joueurs, écus par unité (0 = pas de rachat)", "", 12).field("f_qty", "Quantité en stock", "", 7).field("f_min", "Seuil d'alerte", "", 7);
             b.button(b.act("Créer le produit", "stock.create"));
         }
         b.button(ViewBuilder.nav("Retour", "company", "id", Long.toString(cid))).button(ViewBuilder.nav("Caisse", "pos", "id", Long.toString(cid)))
@@ -1437,7 +1437,7 @@ public final class UiService {
         Optional<ItemCatalog.Entry> chosen = catalog.get(arg(args, "blk"));
         if (chosen.isPresent()) {
             b.g("Bloc demandé : " + chosen.get().label() + "  [" + chosen.get().id() + "]");
-            b.field("f_qty", "Quantité demandée", "", 7).field("f_reward", "Récompense versée au joueur (PO)", "", 12).field("f_note", "Précision (facultatif)", "", ServiceManager.MAX_NOTE);
+            b.field("f_qty", "Quantité demandée", "", 7).field("f_reward", "Récompense versée au joueur (écus)", "", 12).field("f_note", "Précision (facultatif)", "", ServiceManager.MAX_NOTE);
             b.button(b.act("Publier la demande", "svc.create")).button(b.act("Changer de bloc", "svc.pick", "blk", ""));
         } else {
             String q = args.containsKey("q") ? arg(args, "q") : arg(args, "f_q");
@@ -1500,8 +1500,8 @@ public final class UiService {
         for (StockManager.Movement m : mv)
             b.m(date(m.createdAt()) + " " + moveFr(m.reason()) + " " + (m.delta() > 0 ? "+" : "") + m.delta() + (m.actor().isEmpty() ? "" : " · " + m.actor()) + (m.note().isEmpty() ? "" : " · " + clip(m.note(), 30)));
         if (can(a, me, Permission.MANAGE_STOCK)) {
-            b.field("f_name", "Nom", p.name(), 40).field("f_price", "Prix de vente fixe (PO), ignoré si une marge est indiquée", Long.toString(p.price()), 12)
-                    .field("f_margin", "Marge en % sur le coût (vide = prix fixe)", marginText(p.marginBp()), 7).field("f_buy", "Prix de rachat aux joueurs, PO par unité (0 = pas de rachat)", Long.toString(p.buyback()), 12)
+            b.field("f_name", "Nom", p.name(), 40).field("f_price", "Prix de vente fixe (écus), ignoré si une marge est indiquée", Long.toString(p.price()), 12)
+                    .field("f_margin", "Marge en % sur le coût (vide = prix fixe)", marginText(p.marginBp()), 7).field("f_buy", "Prix de rachat aux joueurs, écus par unité (0 = pas de rachat)", Long.toString(p.buyback()), 12)
                     .field("f_min", "Seuil d'alerte", Long.toString(p.minStock()), 7)
                     .field("f_qty", "Quantité (réappro, perte, ou nouvel inventaire)", "", 7).field("f_cost", "Coût d'achat unitaire du réappro (vide = coût actuel)", "", 12).field("f_note", "Note", "", 60);
             b.button(b.act("Enregistrer la fiche", "stock.update")).button(b.act("Réapprovisionner", "stock.restock"))
@@ -1539,7 +1539,7 @@ public final class UiService {
         if (chosen != null) {
             b.h("Article choisi : " + chosen.name());
             if (can(a, me, Permission.MANAGE_STOCK)) {
-                b.field("f_buy", "Tarif de rachat, PO par unité (0 = arrêter le rachat)", Long.toString(chosen.buyback()), 12);
+                b.field("f_buy", "Tarif de rachat, écus par unité (0 = arrêter le rachat)", Long.toString(chosen.buyback()), 12);
                 b.field("f_seller", hibou.available() ? "Vendeur : n° de hibou ou nom RP" : "Vendeur : nom RP", "", 32).field("f_qty", "Quantité apportée", "", 7);
                 b.button(b.act("Fixer le tarif", "buyback.price", "pr", Long.toString(chosen.id()))).button(ViewBuilder.confirm(b.act("Payer le vendeur", "buyback.pay", "pr", Long.toString(chosen.id())), "Payer le vendeur depuis la banque de l'entreprise ?"));
             } else b.m("Vous pouvez consulter, mais le droit « Gérer le stock » est nécessaire pour racheter.");
@@ -1664,7 +1664,7 @@ public final class UiService {
         for (AccountingManager.Manual m : list)
             b.line(date(m.entryAt()) + " · " + (m.kind().equals("INCOME") ? "Produit" : "Charge") + " " + m.category() + " · " + clip(m.label(), 40) + " · " + money(m.amount()) + " · " + m.createdBy(),
                     m.kind().equals("INCOME") ? "g" : "r", ViewBuilder.confirm(b.act("Supprimer", "acct.manual.del", "i", Long.toString(m.id())), "Supprimer cette écriture ?"));
-        b.field("f_cat", "Catégorie (ex : Loyer, Aide)", "", 24).field("f_label", "Libellé", "", 80).field("f_amount", "Montant (PO)", "", 14);
+        b.field("f_cat", "Catégorie (ex : Loyer, Aide)", "", 24).field("f_label", "Libellé", "", 80).field("f_amount", "Montant (écus)", "", 14);
         b.button(ViewBuilder.nav("Retour", "acct", "id", Long.toString(cid))).button(b.act("Ajouter un produit", "acct.manual", "kind", "income")).button(b.act("Ajouter une charge", "acct.manual", "kind", "expense"));
         return b;
     }

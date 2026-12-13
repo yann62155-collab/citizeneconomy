@@ -120,7 +120,7 @@ public final class SavingsManager {
             if (rateBp < 0 || rateBp > cur.maxRateBp())
                 throw new EconomyException("BAD_RATE", "Taux d'épargne invalide (0 à " + pct(cur.maxRateBp()) + " % par jour).");
             if (feeBp < 0 || feeBp > 10_000) throw new EconomyException("BAD_RATE", "Taux de prélèvement invalide (0 à 100 %).");
-            if (price < 0 || price > MAX_PREMIUM_PRICE) throw new EconomyException("BAD_AMOUNT", "Prix du compte Premium invalide (0 à " + MAX_PREMIUM_PRICE + " PO).");
+            if (price < 0 || price > MAX_PREMIUM_PRICE) throw new EconomyException("BAD_AMOUNT", "Prix du compte Premium invalide (0 à " + fr.citizen.economy.service.Monnaie.ecus(MAX_PREMIUM_PRICE) + ").");
             long now = System.currentTimeMillis();
             String by = a.id().toString();
             Settings.set(c, RATE, String.valueOf(rateBp), by, now);
@@ -158,7 +158,7 @@ public final class SavingsManager {
             Sql.update(c, "INSERT INTO savings_accounts(player_uuid,balance,opened_by,opened_at) VALUES (?,0,?,?)", player.toString(), staff.id().toString(), now);
             Rates r = rates(c);
             Records.audit(c, staff.id(), "SAVINGS_OPEN", "PLAYER", player, "", now);
-            Records.notify(c, player, "SAVINGS", "Votre banque vous a ouvert un Livret A (plafond " + SAVINGS_MAX + " PO, " + pct(r.rateBp())
+            Records.notify(c, player, "SAVINGS", "Votre banque vous a ouvert un Livret A (plafond " + fr.citizen.economy.service.Monnaie.ecus(SAVINGS_MAX) + ", " + pct(r.rateBp())
                     + " % par jour, " + pct(r.feeBp()) + " % de prélèvement sur le rendement).", now);
             return true;
         });
@@ -177,7 +177,7 @@ public final class SavingsManager {
                         "Compte Premium", staff.id()));
             Sql.update(c, "INSERT INTO premium_accounts(player_uuid,since,granted_by,price) VALUES (?,?,?,?)", player.toString(), now, staff.id().toString(), price);
             Records.audit(c, staff.id(), "PREMIUM_OPEN", "PLAYER", player, "prix=" + price, now);
-            Records.notify(c, player, "PREMIUM", "Votre compte Premium est ouvert : plus aucune limite d'argent" + (price > 0 ? " (" + price + " PO prélevés)." : "."), now);
+            Records.notify(c, player, "PREMIUM", "Votre compte Premium est ouvert : plus aucune limite d'argent" + (price > 0 ? " (" + fr.citizen.economy.service.Monnaie.ecus(price) + " prélevés)." : "."), now);
             return true;
         });
     }
@@ -193,7 +193,7 @@ public final class SavingsManager {
             long bal = livretBalance(c, a.id());
             if (amount <= 0 || amount > SAVINGS_MAX) throw new EconomyException("BAD_AMOUNT", "Montant invalide.");
             if (bal + amount > SAVINGS_MAX)
-                throw new EconomyException("SAVINGS_FULL", "Plafond du Livret A atteint (" + SAVINGS_MAX + " PO) : vous pouvez encore verser " + (SAVINGS_MAX - bal) + " PO.");
+                throw new EconomyException("SAVINGS_FULL", "Plafond du Livret A atteint (" + fr.citizen.economy.service.Monnaie.ecus(SAVINGS_MAX) + ") : vous pouvez encore verser " + fr.citizen.economy.service.Monnaie.ecus((SAVINGS_MAX - bal)) + ".");
             TxResult r = TransactionManager.apply(c, new TxRequest(txUuid, TxType.ADJUSTMENT, amount, AccountRef.personal(a.id()), AccountRef.cash(),
                     "Versement sur le Livret A", a.id()));
             if (r.replayed()) return bal;
@@ -274,8 +274,8 @@ public final class SavingsManager {
                         fee, AccountRef.treasury(), AccountRef.business(bank.get()), "Prélèvement sur le Livret A", null));
             if (net > 0) {
                 Sql.update(c, "UPDATE savings_accounts SET balance = balance + ? WHERE player_uuid = ?", net, s.uuid());
-                entry(c, player, "INTEREST", net, s.balance() + net, "Rendement du jour (prélèvement " + (gross - net) + " PO)", now);
-                Records.notify(c, player, "SAVINGS", "Livret A : +" + net + " PO de rendement (prélèvement de la banque : " + (gross - net) + " PO).", now);
+                entry(c, player, "INTEREST", net, s.balance() + net, "Rendement du jour (prélèvement " + fr.citizen.economy.service.Monnaie.ecus((gross - net)) + ")", now);
+                Records.notify(c, player, "SAVINGS", "Livret A : +" + fr.citizen.economy.service.Monnaie.ecus(net) + " de rendement (prélèvement de la banque : " + fr.citizen.economy.service.Monnaie.ecus((gross - net)) + ").", now);
                 paid++;
             }
         }
