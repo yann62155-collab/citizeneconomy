@@ -143,7 +143,7 @@ Un coffre ordinaire marqué au nom d'une entreprise : seuls ses membres (patron,
 
 ## Demandes de service (blocs contre récompense)
 Une entreprise peut demander des blocs aux joueurs : fiche de l'entreprise → **Services** → **Demander un service** (portail web aussi).
-1. Le **patron ou un gérant** (droit « Gérer les finances ») cherche un bloc parmi **tous les blocs du serveur** (vanilla et mods qui ont une forme d'objet ; on cherche par nom anglais ou identifiant : `oak log`, `iron`, `citizenchasse`...), puis indique la **quantité**, la **récompense** en écus et une précision facultative.
+1. Le **patron ou un gérant** (droit « Gérer les finances ») cherche un objet parmi **tous les objets du serveur** (blocs, minerais, lingots, nourriture… vanilla et mods ; on cherche par nom anglais ou identifiant : `oak log`, `iron`, `citizenchasse`...), puis indique la **quantité**, la **récompense** en écus et une précision facultative.
 2. La demande apparaît pour tous les joueurs dans **Services demandés** (menu principal). Un joueur l'**accepte** (3 services en cours maximum par joueur ; il peut **abandonner**, la demande redevient ouverte). On ne peut pas accepter sa propre demande.
 3. Le joueur **apporte les blocs au patron** en main propre. Le patron appuie sur **Valider** : un **virement de la caisse de l'entreprise vers le compte du joueur** est fait, le joueur est prévenu. Le patron peut aussi **Annuler** une demande ouverte ou acceptée. Le patron ne peut pas valider son propre service.
 - Le mod **ne contrôle pas l'inventaire** : c'est le patron qui confirme avoir reçu les blocs.

@@ -1345,7 +1345,7 @@ public final class UiService {
         }
     }
 
-    // ================================================================== services (demandes de blocs contre recompense)
+    // ================================================================== services (demandes d'objets contre recompense)
 
     private static final int SERVICE_PAGE = 12;
 
@@ -1364,7 +1364,7 @@ public final class UiService {
         for (ServiceManager.Request r : mine) {
             if (!r.status().equals("ACCEPTED")) continue;
             if (!any) { b.h("Vos services en cours"); any = true; }
-            b.line(r.companyName() + " — " + serviceLine(r) + " — apportez les blocs au patron, il validera et vous serez payé.", "g",
+            b.line(r.companyName() + " — " + serviceLine(r) + " — apportez les objets au patron, il validera et vous serez payé.", "g",
                     ViewBuilder.confirm(b.act("Abandonner", "svc.release", "sv", Long.toString(r.id())), "Abandonner ce service ? La demande redeviendra ouverte."));
         }
         boolean paid = false;
@@ -1382,7 +1382,7 @@ public final class UiService {
             b.line(r.companyName() + " — " + serviceLine(r), "n", ViewBuilder.confirm(b.act("Accepter", "svc.accept", "sv", Long.toString(r.id()), "q", q, "pg", Integer.toString(pg)),
                     "Accepter ? Vous apporterez " + r.qty() + " × " + r.blockLabel() + " au patron de « " + r.companyName() + " » : après sa validation, vous recevrez " + money(r.reward()) + "."));
         }
-        b.m("Acceptez une demande, apportez les blocs au patron de l'entreprise : une fois qu'il valide, l'entreprise vous verse la récompense.");
+        b.m("Acceptez une demande, apportez les objets au patron de l'entreprise : une fois qu'il valide, l'entreprise vous verse la récompense.");
         b.field("f_q", "Filtrer (bloc ou entreprise)", q, 32);
         b.button(ViewBuilder.nav("Retour", "main")).button(b.act("Filtrer", "svc.search"));
         if (pg > 0) b.button(b.act("Précédent", "svc.search", "q", q, "pg", Integer.toString(pg - 1)));
@@ -1390,7 +1390,7 @@ public final class UiService {
         return b;
     }
 
-    /** Demandes de l'entreprise : le patron valide la remise des blocs (virement) ou annule. */
+    /** Demandes de l'entreprise : le patron valide la remise des objets (virement) ou annule. */
     private ViewBuilder vServiceCompany(Actor a, Map<String, String> args) {
         long cid = lng(args, "id");
         Company c = eco.companies.get(a, cid).join();
@@ -1398,7 +1398,7 @@ public final class UiService {
         boolean manage = can(a, me, Permission.MANAGE_FINANCES);
         ViewBuilder b = vb("svc_company", "Services — " + c.name(), args);
         List<ServiceManager.Request> list = eco.services.forCompany(a, cid).join();
-        b.m("Demandez des blocs aux joueurs : un joueur accepte, vous apporte les blocs, vous validez, et la caisse de l'entreprise lui verse la récompense.");
+        b.m("Demandez des objets aux joueurs (blocs, minerais, lingots…) : un joueur accepte, vous les apporte, vous validez, et la caisse de l'entreprise lui verse la récompense.");
         if (list.isEmpty()) b.m("Aucune demande de service.");
         for (ServiceManager.Request r : list) {
             String who = r.workerName() == null ? "" : " · pris par " + r.workerName();
@@ -1417,7 +1417,7 @@ public final class UiService {
         return b;
     }
 
-    /** Nouvelle demande : on cherche un bloc du serveur, puis on indique quantite et recompense. */
+    /** Nouvelle demande : on cherche un objet du serveur, puis on indique quantite et recompense. */
     private ViewBuilder vServiceNew(Actor a, Map<String, String> args) {
         long cid = lng(args, "id");
         Company c = eco.companies.get(a, cid).join();
@@ -1429,14 +1429,14 @@ public final class UiService {
             return b;
         }
         if (!catalog.available()) {
-            b.r("La liste des blocs du serveur n'est pas disponible pour le moment.");
+            b.r("La liste des objets du serveur n'est pas disponible pour le moment.");
             b.button(ViewBuilder.nav("Retour", "svc_company", "id", Long.toString(cid)));
             return b;
         }
         b.g("Caisse de l'entreprise : " + money(eco.bank.businessBalance(a, cid).join()) + " (elle doit couvrir toutes les récompenses promises).");
         Optional<ItemCatalog.Entry> chosen = catalog.get(arg(args, "blk"));
         if (chosen.isPresent()) {
-            b.g("Bloc demandé : " + chosen.get().label() + "  [" + chosen.get().id() + "]");
+            b.g("Objet demandé : " + chosen.get().label() + "  [" + chosen.get().id() + "]");
             b.field("f_qty", "Quantité demandée", "", 7).field("f_reward", "Récompense versée au joueur (écus)", "", 12).field("f_note", "Précision (facultatif)", "", ServiceManager.MAX_NOTE);
             b.button(b.act("Publier la demande", "svc.create")).button(b.act("Changer de bloc", "svc.pick", "blk", ""));
         } else {
@@ -1444,13 +1444,13 @@ public final class UiService {
             int pg = 0;
             try { pg = Math.max(0, Integer.parseInt(arg(args, "pg"))); } catch (NumberFormatException ignored) { }
             List<ItemCatalog.Entry> found = catalog.search(q, SERVICE_PAGE + 1, pg * SERVICE_PAGE);
-            b.m("Cherchez un bloc par son nom (en anglais, ex : oak log, iron, stone) puis choisissez-le.");
-            if (found.isEmpty()) b.m("Aucun bloc trouvé.");
+            b.m("Cherchez un objet par son nom (en anglais, ex : oak log, iron ingot, raw gold, coal) puis choisissez-le.");
+            if (found.isEmpty()) b.m("Aucun objet trouvé.");
             for (int i = 0; i < Math.min(SERVICE_PAGE, found.size()); i++) {
                 ItemCatalog.Entry e = found.get(i);
                 b.line(e.label() + "  [" + e.id() + "]", "n", b.act("Choisir", "svc.pick", "blk", e.id()));
             }
-            b.field("f_q", "Chercher un bloc", q, 32);
+            b.field("f_q", "Chercher un objet", q, 32);
             b.button(b.act("Chercher", "svc.search"));
             if (pg > 0) b.button(b.act("Précédent", "svc.search", "q", q, "pg", Integer.toString(pg - 1)));
             if (found.size() > SERVICE_PAGE) b.button(b.act("Suivant", "svc.search", "q", q, "pg", Integer.toString(pg + 1)));
@@ -1463,7 +1463,7 @@ public final class UiService {
         switch (action) {
             case "svc.search", "svc.pick" -> { return ""; }
             case "svc.create" -> {
-                ItemCatalog.Entry e = catalog.get(arg(g, "blk")).orElseThrow(() -> new EconomyException("BAD_ARG", "Choisissez d'abord un bloc."));
+                ItemCatalog.Entry e = catalog.get(arg(g, "blk")).orElseThrow(() -> new EconomyException("BAD_ARG", "Choisissez d'abord un objet."));
                 eco.services.create(a, lng(g, "id"), e.id(), e.label(), qty(arg(g, "f_qty"), "Quantité", false), amount(arg(g, "f_reward")), arg(g, "f_note")).join();
                 return "Demande publiée : les joueurs la voient dans « Services demandés ».";
             }

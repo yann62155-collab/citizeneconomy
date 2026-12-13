@@ -13,8 +13,8 @@ import java.util.function.LongSupplier;
 import java.util.regex.Pattern;
 
 /**
- * Demandes de service : une entreprise demande une quantite d'un bloc contre une recompense.
- * Un joueur accepte la demande, apporte les blocs au patron ; le patron valide et le joueur recoit un virement
+ * Demandes de service : une entreprise demande une quantite d'un objet contre une recompense.
+ * Un joueur accepte la demande, apporte les objets au patron ; le patron valide et le joueur recoit un virement
  * du compte de l'entreprise. Le patron confirme la remise lui-meme : le mod ne controle pas l'inventaire.
  * Cycle : OPEN -> ACCEPTED -> PAID, ou CANCELLED (annulee par l'entreprise).
  */
@@ -89,7 +89,7 @@ public final class ServiceManager {
         return db.write(c -> {
             PermissionManager.authorize(c, actor, companyId, Permission.MANAGE_FINANCES, true);
             String id = blockId == null ? "" : blockId.trim();
-            if (!BLOCK_ID.matcher(id).matches()) throw new EconomyException("BAD_BLOCK", "Bloc invalide.");
+            if (!BLOCK_ID.matcher(id).matches()) throw new EconomyException("BAD_BLOCK", "Objet invalide.");
             String label = Validation.text(blockLabel, 1, 60, "Nom du bloc");
             if (qty < 1 || qty > MAX_QTY) throw new EconomyException("BAD_QTY", "Quantité invalide (1 à " + MAX_QTY + ").");
             if (reward < 1 || reward > Validation.MAX_AMOUNT) throw new EconomyException("BAD_AMOUNT", "Récompense invalide.");
@@ -125,7 +125,7 @@ public final class ServiceManager {
                 throw new EconomyException("SERVICE_TAKEN", "Cette demande vient d'être prise par quelqu'un d'autre.");
             Records.audit(c, actor.id(), "SERVICE_ACCEPTED", "service", id, r.qty() + " × " + r.blockLabel(), now);
             notifyBosses(c, r, "SERVICE", PlayerManager.displayName(c, actor.id()) + " a accepté la demande de service n°" + id + " (" + r.qty() + " × " + r.blockLabel()
-                    + ") : il vous apportera les blocs, validez-la ensuite.", now);
+                    + ") : il vous apportera les objets, validez-la ensuite.", now);
             return load(c, id);
         });
     }
@@ -146,7 +146,7 @@ public final class ServiceManager {
 
     // ------------------------------------------------------------------ cote patron
 
-    /** Le patron a recu les blocs : virement de l'entreprise vers le joueur. Tout ou rien (si le paiement echoue, la demande reste acceptee). */
+    /** Le patron a recu les objets : virement de l'entreprise vers le joueur. Tout ou rien (si le paiement echoue, la demande reste acceptee). */
     public CompletableFuture<TxResult> validate(Actor actor, long id) {
         return db.write(c -> {
             Request r = load(c, id);
