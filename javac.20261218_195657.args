@@ -1,0 +1,5 @@
+-d
+/tmp/jcz
+src/main/java/fr/citizen/economy/service/CensusManager.java
+src/main/java/fr/citizen/economy/ui/UiService.java
+src/main/java/fr/citizen/economy/platform/Commands.java

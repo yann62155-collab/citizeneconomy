@@ -47,7 +47,7 @@ public final class RoyalStaffManager {
             if (isStaff(c, player)) throw new EconomyException("ALREADY_STAFF", name + " est déjà employé de la couronne.");
             Sql.update(c, "INSERT INTO royal_staff(player_uuid,title,salary,hired_at) VALUES (?,?,?,?)", player, t, salary, now);
             Records.audit(c, admin.id(), "ROYAL_STAFF_HIRE", "PLAYER", player, t + ", " + fr.citizen.economy.service.Monnaie.ecus(salary), now);
-            Records.notify(c, player, "ROYAL_STAFF", "Vous êtes maintenant employé de la couronne (" + t + "). Vous pouvez réaliser le recensement : /recensement.", now);
+            Records.notify(c, player, "ROYAL_STAFF", "Vous êtes maintenant employé de la couronne (" + t + "). Vous validez les demandes de recensement : /recensement.", now);
             return null;
         });
     }

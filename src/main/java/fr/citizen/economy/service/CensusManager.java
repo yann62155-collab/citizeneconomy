@@ -13,7 +13,8 @@ import java.util.regex.Pattern;
 
 /**
  * Recensement des citoyens du royaume : prenom, nom, age, profession.
- * Realise par les employes de la couronne (et les admins) : ils remplissent la fiche d'un citoyen puis la valident.
+ * Le joueur demande lui-meme son recensement (prenom, nom, age) ; le Conseil du royaume (employes de la couronne,
+ * Conseil royal, admins) valide ou refuse la demande. Le Conseil peut aussi remplir ou corriger une fiche.
  * La profession est le secteur de son entreprise (proprietaire, sinon gerant, sinon employe), sauf si un admin en fixe une.
  */
 public final class CensusManager {
@@ -98,14 +99,59 @@ public final class CensusManager {
 
     // ------------------------------------------------------------------ droits
 
-    /** Seuls les employes de la couronne, les admins et le Conseil royal realisent le recensement. */
+    /** Seuls les employes de la couronne, les admins et le Conseil royal valident les recensements. */
     static void requireCensus(java.sql.Connection c, Actor actor) throws java.sql.SQLException {
         if (actor.admin() || actor.isCouncil() || RoyalStaffManager.isStaff(c, actor.id())) return;
-        throw new EconomyException("FORBIDDEN", "Le recensement est réservé aux employés de la couronne.");
+        throw new EconomyException("FORBIDDEN", "La validation des recensements est réservée au Conseil du royaume.");
     }
 
     public CompletableFuture<Boolean> canCensus(Actor actor) {
         return db.read(c -> actor.admin() || actor.isCouncil() || RoyalStaffManager.isStaff(c, actor.id()));
+    }
+
+    // ------------------------------------------------------------------ demande du joueur
+
+    /**
+     * Le joueur envoie (ou corrige) sa demande de recensement : fiche enregistree non validee,
+     * et chaque employe de la couronne recoit une notification pour la valider.
+     */
+    public CompletableFuture<Void> request(Actor player, String firstName, String lastName, String age) {
+        return db.write(c -> {
+            String fn = name(firstName, "Prénom"), ln = name(lastName, "Nom");
+            int ag = age(age);
+            Optional<Entry> cur = Sql.one(c, SELECT + "WHERE c.player_uuid = ?", ENTRY, player.id());
+            if (cur.isPresent() && cur.get().validated())
+                throw new EconomyException("ALREADY", "Votre recensement est déjà validé. Pour une correction, adressez-vous au Conseil du royaume.");
+            if (!Sql.exists(c, "SELECT 1 FROM players WHERE uuid = ?", player.id()))
+                throw new EconomyException("NOT_FOUND", "Joueur inconnu.");
+            long now = System.currentTimeMillis();
+            Sql.update(c, "INSERT INTO census(player_uuid,first_name,last_name,age,profession,updated_at) VALUES (?,?,?,?,'',?) "
+                    + "ON CONFLICT(player_uuid) DO UPDATE SET first_name = excluded.first_name, last_name = excluded.last_name, "
+                    + "age = excluded.age, updated_at = excluded.updated_at", player.id(), fn, ln, ag, now);
+            Records.audit(c, player.id(), "CENSUS_REQUEST", "PLAYER", player.id(), fn + " " + ln + ", " + ag + " ans", now);
+            String msg = "Demande de recensement : " + fn + " " + ln + " (" + ag + " ans) attend la validation du Conseil (/recensement).";
+            for (UUID s : Sql.query(c, "SELECT player_uuid FROM royal_staff", rs -> UUID.fromString(rs.getString(1))))
+                if (!s.equals(player.id())) Records.notify(c, s, "CENSUS", msg, now);
+            return null;
+        });
+    }
+
+    /** Le Conseil refuse une demande non validee : la fiche est effacee et le joueur peut en envoyer une nouvelle. */
+    public CompletableFuture<Void> adminReject(Actor admin, UUID player, String reason) {
+        return db.write(c -> {
+            requireCensus(c, admin);
+            Entry e = Sql.one(c, SELECT + "WHERE c.player_uuid = ?", ENTRY, player)
+                    .orElseThrow(() -> new EconomyException("NOT_FOUND", "Aucune demande de recensement pour ce joueur."));
+            if (e.validated()) throw new EconomyException("ALREADY", "Ce recensement est déjà validé : rouvrez-le ou effacez-le.");
+            String why = reason == null ? "" : reason.trim().replaceAll("\\s+", " ");
+            if (why.length() > 120) why = why.substring(0, 120).trim();
+            long now = System.currentTimeMillis();
+            Sql.update(c, "DELETE FROM census WHERE player_uuid = ?", player);
+            Records.audit(c, admin.id(), "CENSUS_REJECT", "PLAYER", player, why, now);
+            Records.notify(c, player, "CENSUS", "Votre demande de recensement a été refusée par le Conseil du royaume"
+                    + (why.isEmpty() ? "." : " : " + why + ".") + " Corrigez-la et renvoyez-la avec /recensement.", now);
+            return null;
+        });
     }
 
     // ------------------------------------------------------------------ administration
@@ -150,6 +196,7 @@ public final class CensusManager {
             long now = System.currentTimeMillis();
             Sql.update(c, "UPDATE census SET validated = 1, validated_at = ?, updated_at = ? WHERE player_uuid = ?", now, now, player);
             Records.audit(c, admin.id(), "CENSUS_VALIDATE", "PLAYER", player, "par l'administration", now);
+            Records.notify(c, player, "CENSUS", "Votre recensement a été validé par le Conseil du royaume : bienvenue, " + e.firstName() + " " + e.lastName() + " !", now);
             return null;
         });
     }

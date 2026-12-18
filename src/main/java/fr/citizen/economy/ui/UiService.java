@@ -780,12 +780,19 @@ public final class UiService {
         b.n("Âge : " + (e == null || e.age() <= 0 ? "à remplir" : e.age() + " ans"));
         b.n("Profession : " + prof);
         b.blank();
-        if (e != null && e.validated()) b.g("Recensement validé. Ces informations remplacent votre pseudo dans la liste des joueurs (Tab).");
-        else if (e == null) b.r("Vous n'êtes pas encore recensé.");
-        else b.r("Votre recensement n'est pas encore validé.");
-        b.m("Le recensement est réalisé par les employés de la couronne : présentez-vous à l'un d'eux.");
-        b.m("Une erreur sur votre fiche ? Signalez-la à un employé de la couronne ou à l'administration.");
+        boolean done = e != null && e.validated();
+        if (done) {
+            b.g("Recensement validé. Ces informations remplacent votre pseudo dans la liste des joueurs (Tab).");
+            b.m("Une erreur sur votre fiche ? Adressez-vous au Conseil du royaume.");
+        } else {
+            if (e == null) b.r("Vous n'êtes pas encore recensé : remplissez votre demande, le Conseil du royaume la validera.");
+            else b.m("Demande envoyée : elle attend la validation du Conseil du royaume. Vous pouvez encore la corriger.");
+            b.field("f_first", "Prénom", e == null ? "" : e.firstName(), CensusManager.MAX_NAME)
+                    .field("f_last", "Nom de famille", e == null ? "" : e.lastName(), CensusManager.MAX_NAME)
+                    .field("f_age", "Âge", e == null || e.age() <= 0 ? "" : Integer.toString(e.age()), 3);
+        }
         b.button(ViewBuilder.nav("Retour", "main"));
+        if (!done) b.button(b.act(e == null ? "Envoyer ma demande" : "Mettre à jour ma demande", "census.request"));
         if (eco.census.canCensus(a).join()) b.button(ViewBuilder.nav("Recensement des citoyens", "adm_census"));
         return b;
     }
@@ -795,7 +802,8 @@ public final class UiService {
         List<CensusManager.Row> rows = eco.census.list(a, 150).join();
         long done = rows.stream().filter(r -> r.entry() != null && r.entry().validated()).count();
         long open = rows.stream().filter(r -> r.entry() != null && !r.entry().validated()).count();
-        b.g("Recensés (validés) : " + done + " · en cours : " + open + " · non recensés : " + (rows.size() - done - open));
+        b.g("Recensés (validés) : " + done + " · demandes en attente : " + open + " · non recensés : " + (rows.size() - done - open));
+        if (open > 0) b.m("Les demandes en attente sont en haut de la liste : ouvrez la fiche pour la valider ou la refuser.");
         if (rows.isEmpty()) b.m("Aucun joueur connu.");
         for (CensusManager.Row r : rows) {
             CensusManager.Entry e = r.entry();
@@ -803,7 +811,7 @@ public final class UiService {
             if (e == null) { b.m(r.playerName() + " — non recensé", open1); continue; }
             String txt = r.playerName() + " → " + (e.firstName() + " " + e.lastName()).trim() + ", " + (e.age() > 0 ? e.age() + " ans" : "âge ?")
                     + (e.profession().isEmpty() ? "" : ", " + e.profession());
-            b.line(txt + (e.validated() ? "" : "  (non validé)"), e.validated() ? "n" : "r", open1);
+            b.line(txt + (e.validated() ? "" : "  (demande en attente)"), e.validated() ? "n" : "r", open1);
         }
         b.button(ViewBuilder.nav("Retour", a.admin() ? "admin" : "main"));
         return b;
@@ -820,17 +828,21 @@ public final class UiService {
         else {
             b.n("Prénom : " + e.firstName() + " · Nom : " + e.lastName() + " · Âge : " + (e.age() > 0 ? e.age() + " ans" : "?"));
             b.n("Profession affichée : " + (e.profession().isEmpty() ? auto + " (automatique)" : e.profession() + " (fixée)"));
-            if (e.validated()) b.g("Fiche validée (" + date(e.updatedAt()) + ")."); else b.r("Fiche non validée.");
+            if (e.validated()) b.g("Fiche validée (" + date(e.updatedAt()) + ")."); else b.r("Demande en attente de validation (" + date(e.updatedAt()) + ").");
         }
         b.m("Profession automatique (entreprise) : " + auto + ". Laissez le champ Profession vide pour la garder.");
         b.field("f_first", "Prénom", e == null ? "" : e.firstName(), CensusManager.MAX_NAME)
                 .field("f_last", "Nom de famille", e == null ? "" : e.lastName(), CensusManager.MAX_NAME)
                 .field("f_age", "Âge", e == null || e.age() <= 0 ? "" : Integer.toString(e.age()), 3)
                 .field("f_prof", "Profession (vide = automatique)", e == null ? "" : e.profession(), CensusManager.MAX_PROFESSION);
+        if (e != null && !e.validated()) b.field("f_motif", "Motif en cas de refus (facultatif)", "", 120);
         b.button(ViewBuilder.nav("Retour", "adm_census")).button(b.act("Enregistrer", "adm.census.save"));
         if (e != null) {
             if (e.validated()) b.button(b.act("Rouvrir au joueur", "adm.census.unlock"));
-            else if (e.complete()) b.button(b.act("Valider", "adm.census.validate"));
+            else {
+                if (e.complete()) b.button(b.act("Valider", "adm.census.validate"));
+                b.button(ViewBuilder.confirm(b.act("Refuser", "adm.census.reject"), "Refuser la demande de recensement de " + pname + " ?"));
+            }
             b.button(ViewBuilder.confirm(b.act("Effacer", "adm.census.delete"), "Effacer le recensement de " + pname + " ?"));
         }
         return b;
@@ -1810,6 +1822,8 @@ public final class UiService {
             case "adm.census.unlock" -> { eco.census.adminUnlock(a, uuid(g, "p")).join(); yield "Fiche rouverte : le joueur peut la corriger."; }
             case "adm.census.validate" -> { eco.census.adminValidate(a, uuid(g, "p")).join(); yield "Fiche validée."; }
             case "adm.census.delete" -> { eco.census.adminDelete(a, uuid(g, "p")).join(); yield "Recensement effacé."; }
+            case "adm.census.reject" -> { eco.census.adminReject(a, uuid(g, "p"), arg(g, "f_motif")).join(); yield "Demande refusée : le joueur est prévenu."; }
+            case "census.request" -> { eco.census.request(a, arg(g, "f_first"), arg(g, "f_last"), arg(g, "f_age")).join(); yield "Demande envoyée au Conseil du royaume."; }
             case "notif.readall" -> { eco.notifications.markAllRead(a.id()).join(); yield "Notifications marquées comme lues."; }
 
             // --- demandes de creation

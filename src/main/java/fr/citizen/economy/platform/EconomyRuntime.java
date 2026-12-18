@@ -229,7 +229,7 @@ public final class EconomyRuntime {
 
     private static void remindCensus(ServerPlayer player) {
         player.sendSystemMessage(Component.literal("[Recensement] ").withStyle(net.minecraft.ChatFormatting.GOLD)
-                .append(Component.literal("Le royaume ne vous a pas encore recensé. Présentez-vous à un employé de la couronne.").withStyle(net.minecraft.ChatFormatting.YELLOW)));
+                .append(Component.literal("Le royaume ne vous a pas encore recensé. Faites votre demande avec /recensement : le Conseil la validera.").withStyle(net.minecraft.ChatFormatting.YELLOW)));
     }
 
     /** Ouvre un ecran pour un joueur (commandes, raccourci). */

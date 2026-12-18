@@ -162,4 +162,33 @@ class CensusFlowTest {
         assertEquals("TAV", companies.get(admin, id).join().emblem());
         assertEquals("BAD_EMBLEM", code(() -> companies.setEmblem(admin, id, "dragon").join()));
     }
+
+    @Test
+    void playerRequestsAndCouncilValidates() {
+        hireClerk();
+        census.request(nobody, "Jean", "Valjean", "40").join();
+        CensusManager.Entry e = census.get(nobody.id()).join().orElseThrow();
+        assertFalse(e.validated());
+        assertEquals("Jean", e.firstName());
+        // le joueur peut corriger tant que ce n'est pas valide, mais pas se valider lui-meme
+        census.request(nobody, "Jean", "Valjean", "41").join();
+        assertEquals(41, census.get(nobody.id()).join().orElseThrow().age());
+        assertEquals("FORBIDDEN", code(() -> census.adminValidate(nobody, nobody.id()).join()));
+        // le Conseil (employe de la couronne) valide
+        census.adminValidate(clerk, nobody.id()).join();
+        assertTrue(census.get(nobody.id()).join().orElseThrow().validated());
+        assertEquals("ALREADY", code(() -> census.request(nobody, "Jean", "Valjean", "42").join()));
+    }
+
+    @Test
+    void councilRejectsARequestAndThePlayerCanResend() {
+        hireClerk();
+        census.request(nobody, "Jean", "Valjean", "40").join();
+        assertEquals("FORBIDDEN", code(() -> census.adminReject(smith, nobody.id(), "").join()));
+        census.adminReject(clerk, nobody.id(), "Nom pas assez RP").join();
+        assertTrue(census.get(nobody.id()).join().isEmpty());
+        census.request(nobody, "Jehan", "Valjean", "40").join();
+        assertEquals("Jehan", census.get(nobody.id()).join().orElseThrow().firstName());
+        assertEquals("BAD_TEXT", code(() -> census.request(smith, "", "X", "20").join()));
+    }
 }
