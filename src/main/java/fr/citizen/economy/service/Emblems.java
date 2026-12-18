@@ -19,6 +19,7 @@ public final class Emblems {
             new Emblem("POT", "potionniste", "Potionniste", "potions et totems"),
             new Emblem("POI", "poissonnier", "Poissonnier", "préparation du poisson"),
             new Emblem("CON", "concessionnaire", "Concessionnaire", "Create, Create Aeronautics, Immersive Aircraft : fabriquer, poser, utiliser, piloter"),
+            new Emblem("LIB", "librairie", "Librairie", "enchantements, affiches vierges, tous les livres"),
             new Emblem("HOP", "hopital", "Hôpital", "soins des blessés réservés à ses membres (Citizen Médical)"),
             new Emblem("BAN", "banque", "Banque", "aucune restriction"),
             new Emblem("AUC", "aucun", "Aucun", "aucune restriction"));
