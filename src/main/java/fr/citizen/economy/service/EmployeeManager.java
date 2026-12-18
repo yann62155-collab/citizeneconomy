@@ -76,7 +76,7 @@ public final class EmployeeManager {
             Sql.update(c, "INSERT INTO employee_salary_history(employee_id,old_salary,new_salary,changed_by,changed_at) VALUES (?,?,?,?,?)",
                     t.employeeId(), t.salary(), sal, actor.id().toString(), now);
             Records.audit(c, actor.id(), "SALARY_CHANGED", "company", companyId, target + " " + t.salary() + " -> " + sal, now);
-            Records.notify(c, target, "SALARY_CHANGED", "Votre salaire chez « " + a.company().name() + " » est maintenant de " + sal + " PO.", now);
+            Records.notify(c, target, "SALARY_CHANGED", "Votre salaire chez « " + a.company().name() + " » est maintenant de " + fr.citizen.economy.service.Monnaie.ecus(sal) + ".", now);
             return null;
         });
     }

@@ -81,8 +81,8 @@ public final class InvoiceManager {
         long id = Sql.insert(c, "INSERT INTO invoices(number,issuer_company_id,recipient_type,recipient_id,description,amount,issued_at,due_at,status,updated_at) "
                 + "VALUES (?,?,?,?,?,?,?,?, 'PENDING', ?)", UUID.randomUUID().toString(), issuerCompanyId, rType, rId, d, amount, now, dueAt, now);
         Sql.update(c, "UPDATE invoices SET number = ? WHERE id = ?", String.format("FAC-%06d", id), id);
-        Records.audit(c, actor.id(), "INVOICE_CREATED", "invoice", id, amount + " PO -> " + rType + ":" + rId, now);
-        notifyRecipient(c, rType, rId, "INVOICE_RECEIVED", "Facture " + String.format("FAC-%06d", id) + " de « " + a.company().name() + " » : " + amount + " PO.", now);
+        Records.audit(c, actor.id(), "INVOICE_CREATED", "invoice", id, fr.citizen.economy.service.Monnaie.ecus(amount) + " -> " + rType + ":" + rId, now);
+        notifyRecipient(c, rType, rId, "INVOICE_RECEIVED", "Facture " + String.format("FAC-%06d", id) + " de « " + a.company().name() + " » : " + fr.citizen.economy.service.Monnaie.ecus(amount) + ".", now);
         return id;
     }
 
@@ -99,7 +99,7 @@ public final class InvoiceManager {
             Sql.update(c, "UPDATE invoices SET status='PAID', paid_tx_id=?, updated_at=? WHERE id=? AND status IN ('PENDING','OVERDUE')", r.id(), now, invoiceId);
             Records.audit(c, actor.id(), "INVOICE_PAID", "invoice", invoiceId, inv.number(), now);
             SalesManager.onInvoicePaid(c, invoiceId, now);
-            notifyIssuer(c, inv.issuerCompanyId(), "INVOICE_PAID", "Facture " + inv.number() + " payée : " + inv.amount() + " PO.", now);
+            notifyIssuer(c, inv.issuerCompanyId(), "INVOICE_PAID", "Facture " + inv.number() + " payée : " + fr.citizen.economy.service.Monnaie.ecus(inv.amount()) + ".", now);
             return r;
         });
     }
@@ -149,7 +149,7 @@ public final class InvoiceManager {
             List<Invoice> late = Sql.query(c, SELECT + "WHERE i.status = 'PENDING' AND i.due_at IS NOT NULL AND i.due_at < ?", MAPPER, now);
             for (Invoice inv : late) {
                 Sql.update(c, "UPDATE invoices SET status='OVERDUE', updated_at=? WHERE id=? AND status='PENDING'", now, inv.id());
-                notifyRecipient(c, inv.recipientType(), inv.recipientId(), "INVOICE_OVERDUE", "Facture " + inv.number() + " en retard : " + inv.amount() + " PO.", now);
+                notifyRecipient(c, inv.recipientType(), inv.recipientId(), "INVOICE_OVERDUE", "Facture " + inv.number() + " en retard : " + fr.citizen.economy.service.Monnaie.ecus(inv.amount()) + ".", now);
                 notifyIssuer(c, inv.issuerCompanyId(), "INVOICE_OVERDUE", "Facture " + inv.number() + " en retard (" + inv.recipientName() + ").", now);
             }
             return late.size();

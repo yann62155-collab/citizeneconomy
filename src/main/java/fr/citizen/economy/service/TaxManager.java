@@ -223,7 +223,7 @@ public final class TaxManager {
                 if (exempt) continue;
                 if (t.mode() == TaxMode.AUTO) settleAuto(c, hid, acct, e.getKey(), amount, kind, now);
                 else notifyTaxpayer(c, acct, e.getKey(), "TAX_DECLARED",
-                        "Déclaration " + label(kind) + " : " + amount + " PO a régler (base " + base + " PO, " + rateText(t.rateBp()) + ").", now);
+                        "Déclaration " + label(kind) + " : " + fr.citizen.economy.service.Monnaie.ecus(amount) + " a régler (base " + fr.citizen.economy.service.Monnaie.ecus(base) + ", " + rateText(t.rateBp()) + ").", now);
             }
         }
         return created;
@@ -242,11 +242,11 @@ public final class TaxManager {
         try {
             TxResult r = TransactionManager.apply(c, taxTx(hid, acct, accountId, amount, null));
             Sql.update(c, "UPDATE tax_history SET status='PAID', tx_id=? WHERE id=? AND status='DUE'", r.id(), hid);
-            notifyTaxpayer(c, acct, accountId, "TAX_COLLECTED", "Taxe prélevée (" + label(kind) + ") : " + amount + " PO.", now);
+            notifyTaxpayer(c, acct, accountId, "TAX_COLLECTED", "Taxe prélevée (" + label(kind) + ") : " + fr.citizen.economy.service.Monnaie.ecus(amount) + ".", now);
         } catch (EconomyException e) {
             if (!e.code().equals("INSUFFICIENT_FUNDS") && !e.code().equals("COMPANY_NOT_ACTIVE")) throw e;
             notifyTaxpayer(c, acct, accountId, "TAX_DECLARED",
-                    "Prélèvement impossible (fonds insuffisants) : " + amount + " PO de " + label(kind) + " restent a régler.", now);
+                    "Prélèvement impossible (fonds insuffisants) : " + fr.citizen.economy.service.Monnaie.ecus(amount) + " de " + label(kind) + " restent a régler.", now);
         }
     }
 
@@ -263,7 +263,7 @@ public final class TaxManager {
             }
             TxResult r = TransactionManager.apply(c, taxTx(declarationId, d.accountType(), d.accountId(), d.amount(), actor.id()));
             Sql.update(c, "UPDATE tax_history SET status='PAID', tx_id=? WHERE id=? AND status='DUE'", r.id(), declarationId);
-            Records.notify(c, actor.id(), "TAX_COLLECTED", "Taxe réglée : " + d.amount() + " PO (" + label(d.kind()) + ").", clock.getAsLong());
+            Records.notify(c, actor.id(), "TAX_COLLECTED", "Taxe réglée : " + fr.citizen.economy.service.Monnaie.ecus(d.amount()) + " (" + label(d.kind()) + ").", clock.getAsLong());
             return r;
         });
     }

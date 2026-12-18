@@ -1,7 +1,7 @@
 # Citizen Economy
 
 Mod économique RP pour le serveur **Citizen** — Minecraft Java **1.21.1**, **NeoForge 21.1.215** (exactement), **Java 21**, base **SQLite**.
-ID du mod : `citizeneconomy`. Monnaie : **PO** (pièces bronze 1, argent 10, or 100, platine 1000).
+ID du mod : `citizeneconomy`. Monnaie : **écu** (pièces bronze 1, argent 10, or 100, platine 1000).
 
 > **ÉTAT HONNÊTE DU PROJET**
 > - La logique métier (entreprises, banque, taxes, trésor, annonces, factures, notifications, planificateur, moteur d'interface côté serveur) est écrite **et testée** : 41 tests passent sur une vraie base SQLite (voir `docs/TESTS.md`).

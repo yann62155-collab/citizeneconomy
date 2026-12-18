@@ -104,7 +104,7 @@ public final class SalesManager {
                 long invoiceId = invoices.createCore(c, actor, companyId, customer, clip(d, 200), total, now + INVOICE_DELAY_MS, a);
                 Sql.update(c, "UPDATE sales SET invoice_id = ? WHERE id = ?", invoiceId, id);
             }
-            Records.audit(c, actor.id(), "SALE_CREATED", "sale", id, number + " " + total + " PO " + (cash ? "comptoir" : "facture"), now);
+            Records.audit(c, actor.id(), "SALE_CREATED", "sale", id, number + " " + fr.citizen.economy.service.Monnaie.ecus(total) + " " + (cash ? "comptoir" : "facture"), now);
             return id;
         });
     }
@@ -154,7 +154,7 @@ public final class SalesManager {
             Sql.update(c, "INSERT INTO stock_movements(company_id,product_id,delta,reason,unit_cost,note,ref_type,ref_id,actor_uuid,created_at) VALUES (?,?,?,?,?,?,?,?,?,?)",
                     s.companyId(), l.productId(), l.qty(), "RETURN", l.unitCost(), s.number(), "sale", s.id(), actor, now);
         }
-        Records.audit(c, actor, "SALE_CANCELLED", "sale", s.id(), s.number() + " " + s.total() + " PO", now);
+        Records.audit(c, actor, "SALE_CANCELLED", "sale", s.id(), s.number() + " " + fr.citizen.economy.service.Monnaie.ecus(s.total()), now);
     }
 
     // ------------------------------------------------------------------ lecture
