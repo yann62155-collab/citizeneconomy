@@ -95,6 +95,7 @@ L'emblème d'une entreprise est son **métier**. Citizen Métiers s'en sert : le
 | `TAV` (taverne) | nourriture et boissons |
 | `POT` (potionniste) | potions et totems |
 | `POI` (poissonnier) | préparation du poisson |
+| `JOU` (journal) | aucune restriction ; donne accès à la rédaction du journal (mod Citizen Journal) |
 | `BAN` (banque) | aucune restriction |
 | `AUC` (aucun) | aucune restriction |
 | *(vide)* | Citizen Métiers devine d'après le secteur et le nom |

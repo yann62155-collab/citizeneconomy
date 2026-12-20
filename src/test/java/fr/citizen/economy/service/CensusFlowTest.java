@@ -149,6 +149,8 @@ class CensusFlowTest {
         assertEquals("HOP", Emblems.parse("Hôpital")); assertEquals("HOP", Emblems.parse("hop"));
         assertEquals("CON", Emblems.parse("Concessionnaire")); assertEquals("CON", Emblems.parse("con"));
         assertEquals("LIB", Emblems.parse("Librairie")); assertEquals("LIB", Emblems.parse("lib"));
+        assertEquals("JOU", Emblems.parse("Journal")); assertEquals("JOU", Emblems.parse("jou"));
+        assertNull(Emblems.jobOf("JOU")); // le journal n'impose aucune restriction de fabrication
         assertThrows(EconomyException.class, () -> Emblems.parse("sorcier"));
         assertEquals("BAD_EMBLEM", code(() -> companies.submitRequest(smith, "Mauvais Embleme", "Description ok", "Forge", "sorcier").join()));
         long req = companies.submitRequest(smith, "Forge Royale", "Armes et armures", "Forgeron", "Forgeron").join();

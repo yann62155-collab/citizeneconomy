@@ -67,6 +67,13 @@ public final class UiService {
         }
     }
 
+    /** Ecran d'ou vient l'action, avec un message d'erreur (actions traitees hors de ce service, ex. ouverture du journal). */
+    public View errorView(Actor a, Map<String, String> args, String text) {
+        String back = args.getOrDefault("_v", "main");
+        try { return render(a, back, args, text, "err"); }
+        catch (Throwable t) { return render(a, "main", Map.of(), text, "err"); }
+    }
+
     private void rateLimit(Actor a) {
         ArrayDeque<Long> q = recent.computeIfAbsent(a.id(), k -> new ArrayDeque<>());
         long now = clock.getAsLong();
@@ -346,7 +353,8 @@ public final class UiService {
         b.button(ViewBuilder.nav("Banque", "bank")).button(ViewBuilder.nav("Mes entreprises", "companies"))
                 .button(ViewBuilder.nav("Annonces", "board")).button(ViewBuilder.nav("Services demandés", "svc_board")).button(ViewBuilder.nav("Mes factures", "invoices"))
                 .button(ViewBuilder.nav("Mes impôts", "tax")).button(ViewBuilder.nav("Notifications", "notifs"))
-                .button(ViewBuilder.nav("Créer une entreprise", "create")).button(ViewBuilder.nav("Ma fiche de citoyen", "census"));
+                .button(ViewBuilder.nav("Créer une entreprise", "create")).button(ViewBuilder.nav("Ma fiche de citoyen", "census"))
+                .button(b.act("Journal du royaume", "ext.journal"));
         if (eco.census.canCensus(a).join()) b.button(ViewBuilder.nav("Recensement des citoyens", "adm_census"));
         if (a.admin()) b.button(ViewBuilder.nav("Administration", "admin")).button(ViewBuilder.nav("Trésorerie royale", "treasury"));
         return b;
@@ -485,6 +493,8 @@ public final class UiService {
         if (can(a, me, Permission.VIEW_ACCOUNTING)) b.button(ViewBuilder.nav("Comptabilité", "acct", "id", ids));
         if (me != null || a.admin()) b.button(ViewBuilder.nav("Services", "svc_company", "id", ids));
         if (can(a, me, Permission.MANAGE_STOCK)) b.button(ViewBuilder.nav("Rachat de minerais", "buyback", "id", ids));
+        if ("JOU".equals(c.emblem()) && c.status() == CompanyStatus.ACTIVE && (me != null || a.admin()))
+            b.button(b.act("Rédaction du journal", "ext.journal", "id", ids));
         if ("BAN".equals(c.emblem()) && c.status() == CompanyStatus.ACTIVE) {
             if (can(a, me, Permission.OPEN_ACCOUNTS)) b.button(ViewBuilder.nav("Clients de la banque", "bank_clients", "id", ids));
             if (a.admin() || (me != null && me.role() == CompanyRole.OWNER)) b.button(ViewBuilder.nav("Taux et tarifs", "bank_rates", "id", ids));

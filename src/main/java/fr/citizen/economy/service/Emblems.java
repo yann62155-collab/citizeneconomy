@@ -6,7 +6,7 @@ import java.util.Locale;
 
 /**
  * Emblemes d'entreprise = metier lu par Citizen Metiers. Un emblème actif restreint les fabrications aux membres de l'entreprise ;
- * BAN et AUC n'imposent aucune restriction. Vide = Citizen Metiers devine le metier d'apres le secteur et le nom.
+ * BAN, AUC et JOU n'imposent aucune restriction. Vide = Citizen Metiers devine le metier d'apres le secteur et le nom.
  */
 public final class Emblems {
     public record Emblem(String key, String name, String label, String description) { }
@@ -21,6 +21,7 @@ public final class Emblems {
             new Emblem("CON", "concessionnaire", "Concessionnaire", "Create, Create Aeronautics, Immersive Aircraft : fabriquer, poser, utiliser, piloter"),
             new Emblem("LIB", "librairie", "Librairie", "enchantements, affiches vierges, tous les livres"),
             new Emblem("HOP", "hopital", "Hôpital", "soins des blessés réservés à ses membres (Citizen Médical)"),
+            new Emblem("JOU", "journal", "Journal", "rédaction et publication du journal du royaume (Citizen Journal), aucune restriction de fabrication"),
             new Emblem("BAN", "banque", "Banque", "aucune restriction"),
             new Emblem("AUC", "aucun", "Aucun", "aucune restriction"));
 
@@ -39,7 +40,7 @@ public final class Emblems {
         String k = norm(stored);
         if (k.isEmpty()) return null;
         for (Emblem e : ALL) {
-            if (norm(e.key()).equals(k) || e.name().equals(k)) return (e.name().equals("banque") || e.name().equals("aucun")) ? null : e.name();
+            if (norm(e.key()).equals(k) || e.name().equals(k)) return (e.name().equals("banque") || e.name().equals("aucun") || e.name().equals("journal")) ? null : e.name();
         }
         return null;
     }

@@ -218,6 +218,17 @@ class UiServiceTest {
     }
 
     @Test
+    void journalTabForJouCompanies() {
+        assertTrue(act(alice, "open", "to", "main").buttons().stream().anyMatch(b -> b.action().equals("ext.journal")), "onglet Journal du royaume");
+        act(alice, "req.submit", "f_name", "Gazette Royale", "f_desc", "Le journal du royaume", "f_sector", "Presse", "f_emblem", "JOU", "_v", "create");
+        act(admin, "adm.req.accept", "r", Long.toString(eco.companies.pendingRequests(admin).join().get(0).id()), "f_note", "ok", "_v", "adm_requests");
+        String id = Long.toString(eco.companies.companiesOf(alice.id()).join().get(0).id());
+        View co = act(alice, "open", "to", "company", "id", id);
+        assertTrue(co.buttons().stream().anyMatch(b -> b.label().equals("Rédaction du journal") && "ext.journal".equals(b.action()) && id.equals(b.args().get("id"))));
+        assertEquals("err", ui.errorView(alice, java.util.Map.of("_v", "company", "id", id), "absent").kind());
+    }
+
+    @Test
     void bankScreensLivretAndPremiumThroughTheUi() {
         act(alice, "req.submit", "f_name", "Banque Royale", "f_desc", "La banque du royaume", "f_sector", "Banque", "f_emblem", "BAN", "_v", "create");
         act(admin, "adm.req.accept", "r", Long.toString(eco.companies.pendingRequests(admin).join().get(0).id()), "f_note", "ok", "_v", "adm_requests");
