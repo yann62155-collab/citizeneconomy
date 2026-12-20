@@ -96,6 +96,7 @@ L'emblème d'une entreprise est son **métier**. Citizen Métiers s'en sert : le
 | `POT` (potionniste) | potions et totems |
 | `POI` (poissonnier) | préparation du poisson |
 | `JOU` (journal) | aucune restriction ; donne accès à la rédaction du journal (mod Citizen Journal) |
+| `ACA` (académie) | aucune restriction ; ses employés sont les professeurs (`/professeur`) |
 | `BAN` (banque) | aucune restriction |
 | `AUC` (aucun) | aucune restriction |
 | *(vide)* | Citizen Métiers devine d'après le secteur et le nom |
@@ -151,3 +152,15 @@ Une entreprise peut demander des blocs aux joueurs : fiche de l'entreprise → *
 - La **caisse doit couvrir toutes les récompenses promises** (demandes ouvertes + acceptées) au moment de publier. Si la caisse est vide ou si le compte du joueur est plein (compte basique à 2000 écus) au moment de valider, le paiement est refusé et la demande reste « acceptée » : on peut revalider après avoir réglé le problème.
 - Comptabilité : le virement est classé en « 607 Achats et services » dans le journal et le compte de résultat. Ce n'est pas un salaire (non imposé comme tel).
 - Limites : 30 demandes en cours par entreprise, 100 000 blocs par demande. Les noms de blocs sont affichés en anglais (le serveur n'a pas les fichiers de langue).
+
+
+## Académie (emblème ACA)
+
+Une entreprise active à l'emblème `ACA` est une Académie. Tous ses employés sont professeurs ; les autres joueurs n'ont pas accès à `/professeur`.
+
+- **Écran** : `/professeur`, le bouton « Académie » du menu principal ou de la fiche de l'entreprise, et le panneau web (port 30039).
+- **Élèves** : ajoutés par nom RP ou numéro de hibou. Un employé de l'Académie ne peut pas être élève.
+- **Maisons** : 3 au maximum, créées par les professeurs (nom + couleur #RRGGBB). Supprimer une maison laisse ses élèves sans maison.
+- **Points de maison** : donnés ou retirés par les professeurs avec une raison, pour un ou plusieurs élèves. Chaque maison concernée reçoit le montant une fois ; chaque élève cité le voit dans son suivi. L'annonce part dans le chat et dans un bandeau en haut de l'écran de tous les joueurs (sous « Le saviez-vous ? »), avec une sonnette.
+- **Parchemins** : `/professeur <élève> [nombre]` ou le bouton « Parchemins ». L'élève doit être connecté et Citizen Compétences installé : il dépose ses parchemins dans son panneau de compétences, 100 parchemins = 1 point de compétence.
+- **Historique** : toutes les actions des professeurs (points, parchemins, maisons, élèves).

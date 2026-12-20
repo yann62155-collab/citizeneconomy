@@ -17,3 +17,5 @@ Les commandes `treasury` et `admin` n'apparaissent qu'aux administrateurs ; un n
 
 - `/recensement` : recenser les citoyens (réservé aux employés de la couronne et aux admins)
 - `/ceconomy recensement` : même commande que `/recensement`
+- `/professeur` : écran de l'Académie (réservé aux employés d'une entreprise à l'emblème **ACA**) : élèves, maisons (3 au maximum), points de maison, historique
+- `/professeur <élève> [nombre]` : remet des parchemins de compétence à un élève connecté (100 parchemins = 1 point dans Citizen Compétences)

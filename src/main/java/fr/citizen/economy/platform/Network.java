@@ -15,12 +15,14 @@ import java.util.function.Consumer;
 
 /** Enregistrement des paquets et aiguillage. Aucun import client ici : ce code est charge aussi sur serveur dedie. */
 public final class Network {
-    public static final String VERSION = "2";
+    public static final String VERSION = "3";
 
     /** Renseigne cote client uniquement (ClientSetup). */
     public static volatile Consumer<String> clientViewHandler;
 
     public static volatile Consumer<AnnouncementHudPayload> clientHudHandler;
+
+    public static volatile Consumer<HousePointsPayload> clientHouseHandler;
 
     private Network() { }
 
@@ -29,6 +31,10 @@ public final class Network {
         r.playToClient(ViewPayload.TYPE, ViewPayload.CODEC, Network::onView);
         r.playToClient(AnnouncementHudPayload.TYPE, AnnouncementHudPayload.CODEC, (p, ctx) -> {
             Consumer<AnnouncementHudPayload> h = clientHudHandler;
+            if (h != null) h.accept(p);
+        });
+        r.playToClient(HousePointsPayload.TYPE, HousePointsPayload.CODEC, (p, ctx) -> {
+            Consumer<HousePointsPayload> h = clientHouseHandler;
             if (h != null) h.accept(p);
         });
         r.playToServer(ActionPayload.TYPE, ActionPayload.CODEC, Network::onAction);

@@ -18,4 +18,10 @@ public interface CashPlatform {
 
     /** Donne les pieces (le surplus tombe au sol). @return false si le joueur n'est pas connecte. */
     boolean giveCoins(UUID player, long[] counts);
+
+    /** Donne un objet d'un autre mod (ex. citizencompetences:parchemin_academie). @return false si le joueur n'est pas connecté ou l'objet inconnu. */
+    default boolean giveItem(UUID player, String itemId, int count) { return false; }
+
+    /** true si l'objet existe (le mod qui le fournit est installé). */
+    default boolean itemExists(String itemId) { return false; }
 }
