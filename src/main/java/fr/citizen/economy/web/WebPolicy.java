@@ -18,7 +18,7 @@ public final class WebPolicy {
 
     static final Set<String> VIEWS = Set.of("companies", "company", "employees", "perms", "salaryhist", "cbank", "cboard", "cinvoices", "ctax",
             "pos", "stock", "stock_item", "recipes", "recipe", "buyback", "sales", "sale", "acct", "acct_journal", "acct_manual",
-            "bank_clients", "bank_rates", "svc_company", "svc_new");
+            "bank_clients", "bank_rates", "svc_company", "svc_new", "academy", "acad", "acad_log");
 
     static final Set<String> ACTIONS = Set.of(
             "open",
@@ -32,7 +32,9 @@ public final class WebPolicy {
             "recipe.create", "recipe.update", "recipe.toggle", "recipe.delete", "recipe.ing.set", "recipe.ing.del", "recipe.craft",
             "buyback.price", "buyback.pay", "sale.cancel", "acct.manual", "acct.manual.del",
             "bank.search", "bank.livret.open", "bank.premium.open", "bank.rates.save", "bank.maxrate",
-            "svc.search", "svc.pick", "svc.create", "svc.validate", "svc.cancel");
+            "svc.search", "svc.pick", "svc.create", "svc.validate", "svc.cancel",
+            "acad.house.create", "acad.house.delete", "acad.student.add", "acad.student.remove", "acad.student.house",
+            "acad.points", "acad.points.multi", "acad.parch");
 
     /** Ecrans d'administration du royaume, reserves au Conseil royal. */
     static boolean adminView(String v) { return v.equals("admin") || v.equals("treasury") || v.startsWith("adm_"); }

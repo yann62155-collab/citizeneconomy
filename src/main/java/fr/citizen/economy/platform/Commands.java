@@ -1,5 +1,7 @@
 package fr.citizen.economy.platform;
 
+import fr.citizen.economy.CitizenEconomy;
+
 import com.mojang.brigadier.CommandDispatcher;
 import com.mojang.brigadier.builder.LiteralArgumentBuilder;
 import net.minecraft.ChatFormatting;
@@ -32,6 +34,72 @@ public final class Commands {
         d.register(root);
         // Recensement des citoyens : reserve aux employes de la couronne (et aux admins)
         d.register(net.minecraft.commands.Commands.literal("recensement").executes(c -> census(c.getSource())));
+        // Académie : réservé aux employés des entreprises à l'emblème ACA (vérifié par le service)
+        d.register(net.minecraft.commands.Commands.literal("professeur")
+                .executes(c -> professor(c.getSource()))
+                .then(net.minecraft.commands.Commands.argument("eleve", net.minecraft.commands.arguments.EntityArgument.player())
+                        .executes(c -> parchemins(c.getSource(), net.minecraft.commands.arguments.EntityArgument.getPlayer(c, "eleve"), 1))
+                        .then(net.minecraft.commands.Commands.argument("nombre", com.mojang.brigadier.arguments.IntegerArgumentType.integer(1, 640))
+                                .executes(c -> parchemins(c.getSource(), net.minecraft.commands.arguments.EntityArgument.getPlayer(c, "eleve"),
+                                        com.mojang.brigadier.arguments.IntegerArgumentType.getInteger(c, "nombre"))))));
+    }
+
+    /** /professeur : ouvre l'Académie, ou refuse poliment si le joueur n'en est pas employé. */
+    private static int professor(CommandSourceStack src) {
+        if (!(src.getEntity() instanceof ServerPlayer p)) {
+            src.sendFailure(Component.literal("Commande réservée aux joueurs."));
+            return 0;
+        }
+        EconomyRuntime rt = EconomyRuntime.current();
+        if (rt == null) {
+            src.sendFailure(Component.literal("L'économie n'est pas disponible."));
+            return 0;
+        }
+        rt.executor().execute(() -> {
+            boolean ok;
+            try { ok = rt.economy().academy.isProfessor(Admins.actor(p)).join(); } catch (RuntimeException e) { ok = false; }
+            final boolean allowed = ok;
+            p.server.execute(() -> {
+                if (!allowed) p.sendSystemMessage(Component.literal("Réservé aux employés de l'Académie.").withStyle(net.minecraft.ChatFormatting.RED));
+                else rt.open(p, "academy");
+            });
+        });
+        return 1;
+    }
+
+    /** /professeur <élève> [nombre] : remet des parchemins de compétence à un élève connecté. */
+    private static int parchemins(CommandSourceStack src, ServerPlayer student, int count) {
+        if (!(src.getEntity() instanceof ServerPlayer p)) {
+            src.sendFailure(Component.literal("Commande réservée aux joueurs."));
+            return 0;
+        }
+        EconomyRuntime rt = EconomyRuntime.current();
+        if (rt == null) {
+            src.sendFailure(Component.literal("L'économie n'est pas disponible."));
+            return 0;
+        }
+        rt.executor().execute(() -> {
+            fr.citizen.economy.domain.Actor actor = Admins.actor(p);
+            String done;
+            String error = null;
+            try {
+                fr.citizen.economy.domain.Company academy = rt.economy().academy.academyOfStudent(actor, student.getUUID()).join();
+                done = rt.ui().giveParchemins(actor, academy.id(), student.getUUID(), count);
+            } catch (Throwable t) {
+                Throwable u = fr.citizen.economy.service.EconomyException.unwrap(t);
+                done = null;
+                error = u instanceof fr.citizen.economy.service.EconomyException e ? e.getMessage() : "Erreur interne (voir les journaux du serveur).";
+                if (!(u instanceof fr.citizen.economy.service.EconomyException)) CitizenEconomy.LOGGER.error("/professeur", u);
+            }
+            final String ok = done, err = error;
+            p.server.execute(() -> {
+                if (err != null) { p.sendSystemMessage(Component.literal(err).withStyle(net.minecraft.ChatFormatting.RED)); return; }
+                p.sendSystemMessage(Component.literal(ok).withStyle(net.minecraft.ChatFormatting.GOLD));
+                student.sendSystemMessage(Component.literal("Votre professeur vous remet " + count + " parchemin(s) de compétence. Déposez-les dans votre panneau de compétences (100 = 1 point).")
+                        .withStyle(net.minecraft.ChatFormatting.GOLD));
+            });
+        });
+        return 1;
     }
 
     private static LiteralArgumentBuilder<CommandSourceStack> open(String name, String view, boolean adminOnly) {
@@ -141,6 +209,7 @@ public final class Commands {
                 "/ceconomy bank : banque et monnaie",
                 "/ceconomy company : mes entreprises",
                 "/recensement : recenser les citoyens (réservé aux employés de la couronne et aux admins)",
+                "/professeur : Académie (employés des entreprises ACA) ; /professeur <élève> [nombre] : remettre des parchemins",
                 "/ceconomy create : demander la création d'une entreprise",
                 "/ceconomy announcements : annonces publiques",
                 "/ceconomy web : code de connexion au panneau web (patrons, gérants, employés avec droits)",

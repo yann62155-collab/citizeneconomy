@@ -1,6 +1,8 @@
 package fr.citizen.economy.platform;
 
 import fr.citizen.economy.ui.CashPlatform;
+import net.minecraft.core.registries.BuiltInRegistries;
+import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.entity.player.Inventory;
@@ -74,6 +76,29 @@ public final class NeoForgeCash implements CashPlatform {
                 left -= n;
                 if (!p.getInventory().add(stack) && !stack.isEmpty()) p.drop(stack, false); // inventaire plein : tombe au sol
             }
+        }
+        p.containerMenu.broadcastChanges();
+        return true;
+    }
+
+    @Override
+    public boolean itemExists(String itemId) {
+        ResourceLocation rl = ResourceLocation.tryParse(itemId);
+        return rl != null && BuiltInRegistries.ITEM.containsKey(rl);
+    }
+
+    @Override
+    public boolean giveItem(UUID player, String itemId, int count) {
+        ServerPlayer p = find(player);
+        ResourceLocation rl = ResourceLocation.tryParse(itemId);
+        if (p == null || rl == null || !BuiltInRegistries.ITEM.containsKey(rl)) return false;
+        Item item = BuiltInRegistries.ITEM.get(rl);
+        int left = count;
+        while (left > 0) {
+            int n = Math.min(left, item.getDefaultMaxStackSize());
+            ItemStack stack = new ItemStack(item, n);
+            left -= n;
+            if (!p.getInventory().add(stack) && !stack.isEmpty()) p.drop(stack, false); // inventaire plein : tombe au sol
         }
         p.containerMenu.broadcastChanges();
         return true;

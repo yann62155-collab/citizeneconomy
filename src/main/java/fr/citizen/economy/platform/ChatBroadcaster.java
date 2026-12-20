@@ -34,4 +34,20 @@ final class ChatBroadcaster implements Broadcaster {
                         .withHoverEvent(new HoverEvent(HoverEvent.Action.SHOW_TEXT, Component.literal("Cliquez pour ouvrir le panneau des annonces"))));
         server.execute(() -> server.getPlayerList().broadcastSystemMessage(msg, false));
     }
+
+    @Override
+    public void housePoints(String academy, String house, String color, long amount, String reason, java.util.List<String> students) {
+        int rgb;
+        try { rgb = Integer.parseInt(color.replace("#", ""), 16); } catch (RuntimeException e) { rgb = 0xC9A24A; }
+        String names = String.join(", ", students);
+        HousePointsPayload payload = new HousePointsPayload(academy, house, rgb, (int) amount, reason, names);
+        String pts = (amount > 0 ? "+" : "") + amount + (Math.abs(amount) > 1 ? " points" : " point");
+        MutableComponent msg = Component.literal("[" + academy + "] ").withStyle(ChatFormatting.GOLD, ChatFormatting.BOLD)
+                .append(Component.literal(house + " " + pts).withStyle(Style.EMPTY.withColor(rgb).withBold(true)))
+                .append(Component.literal(" — " + reason + (names.isEmpty() ? "" : " (" + names + ")")).withStyle(ChatFormatting.GRAY));
+        server.execute(() -> {
+            net.neoforged.neoforge.network.PacketDistributor.sendToAllPlayers(payload);
+            server.getPlayerList().broadcastSystemMessage(msg, false);
+        });
+    }
 }

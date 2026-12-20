@@ -112,6 +112,9 @@ public final class UiService {
             case "acct" -> vAcct(a, args);
             case "acct_journal" -> vAcctJournal(a, args);
             case "acct_manual" -> vAcctManual(a, args);
+            case "academy" -> vAcademies(a, args);
+            case "acad" -> vAcademy(a, args);
+            case "acad_log" -> vAcademyLog(a, args);
             case "census" -> vCensus(a, args);
             case "adm_census" -> vAdmCensus(a, args);
             case "adm_census_p" -> vAdmCensusPlayer(a, args);
@@ -348,6 +351,7 @@ public final class UiService {
                 .button(ViewBuilder.nav("Mes impôts", "tax")).button(ViewBuilder.nav("Notifications", "notifs"))
                 .button(ViewBuilder.nav("Créer une entreprise", "create")).button(ViewBuilder.nav("Ma fiche de citoyen", "census"));
         if (eco.census.canCensus(a).join()) b.button(ViewBuilder.nav("Recensement des citoyens", "adm_census"));
+        if (!eco.academy.academiesOf(a).join().isEmpty()) b.button(ViewBuilder.nav("Académie", "academy"));
         if (a.admin()) b.button(ViewBuilder.nav("Administration", "admin")).button(ViewBuilder.nav("Trésorerie royale", "treasury"));
         return b;
     }
@@ -485,6 +489,7 @@ public final class UiService {
         if (can(a, me, Permission.VIEW_ACCOUNTING)) b.button(ViewBuilder.nav("Comptabilité", "acct", "id", ids));
         if (me != null || a.admin()) b.button(ViewBuilder.nav("Services", "svc_company", "id", ids));
         if (can(a, me, Permission.MANAGE_STOCK)) b.button(ViewBuilder.nav("Rachat de minerais", "buyback", "id", ids));
+        if (AcademyManager.isAcademy(c) && (me != null || a.admin())) b.button(ViewBuilder.nav("Académie", "acad", "id", ids));
         if ("BAN".equals(c.emblem()) && c.status() == CompanyStatus.ACTIVE) {
             if (can(a, me, Permission.OPEN_ACCOUNTS)) b.button(ViewBuilder.nav("Clients de la banque", "bank_clients", "id", ids));
             if (a.admin() || (me != null && me.role() == CompanyRole.OWNER)) b.button(ViewBuilder.nav("Taux et tarifs", "bank_rates", "id", ids));
@@ -1747,6 +1752,9 @@ public final class UiService {
     private String perform(Actor a, String action, Map<String, String> g) {
         if (action.startsWith("adm.") && !action.startsWith("adm.census.")) requireAdmin(a); // le recensement est controle par le service (employes de la couronne)
         return switch (action) {
+            // --- académie
+            case "acad.house.create", "acad.house.delete", "acad.student.add", "acad.student.remove", "acad.student.house",
+                 "acad.points", "acad.points.multi", "acad.parch" -> academyAction(a, action, g);
             // --- compte personnel
             case "pos.add", "pos.sub", "pos.del", "pos.clear", "pos.checkout" -> saleAction(a, action, g);
             case "stock.create", "stock.update", "stock.toggle", "stock.restock", "stock.adjust", "stock.loss" -> stockAction(a, action, g);
@@ -2076,5 +2084,180 @@ public final class UiService {
         if (r.replayed()) { returnCoins(a, plan.remove()); return "Opération déjà enregistrée."; }
         if (plan.change() > 0) returnCoins(a, Coins.breakdown(plan.change()));
         return "Revenu de " + money(amt) + " versé au trésor royal.";
+    }
+
+    // ================================================================== académie (emblème ACA)
+
+    /** Objet donné par /professeur et déposé par l'élève dans son panneau de compétences (100 parchemins = 1 point). */
+    public static final String PARCHEMIN_ITEM = "citizencompetences:parchemin_academie";
+
+    private ViewBuilder vAcademies(Actor a, Map<String, String> args) {
+        List<Company> list = eco.academy.academiesOf(a).join();
+        ViewBuilder b = vb("academy", "Académie", args);
+        if (list.isEmpty()) {
+            b.r("Réservé aux employés d'une Académie (entreprise à l'emblème ACA).");
+        } else {
+            b.h("Vos Académies");
+            for (Company c : list) b.g(c.name() + "  (" + c.matricule() + ")", ViewBuilder.nav("Ouvrir", "acad", "id", Long.toString(c.id())));
+        }
+        b.button(ViewBuilder.nav("Retour", "main"));
+        return b;
+    }
+
+    private ViewBuilder vAcademy(Actor a, Map<String, String> args) {
+        long cid = lng(args, "id");
+        Company c = eco.companies.get(a, cid).join();
+        List<AcademyManager.House> houses = eco.academy.houses(a, cid).join();
+        List<AcademyManager.Student> students = eco.academy.students(a, cid).join();
+        ViewBuilder b = vb("acad", "Académie — " + c.name(), args);
+
+        b.h("Maisons (" + houses.size() + "/" + AcademyManager.MAX_HOUSES + ") — classement");
+        if (houses.isEmpty()) b.m("Aucune maison : créez-en une avec les champs ci-dessous (3 au maximum).");
+        int rank = 1;
+        for (AcademyManager.House h : houses) {
+            long count = students.stream().filter(s -> s.houseId() != null && s.houseId() == h.id()).count();
+            b.g(rank++ + ". " + h.name() + " — " + h.points() + " pts · " + count + " élève(s) · " + h.color(),
+                    ViewBuilder.confirm(b.act("Supprimer", "acad.house.delete", "h", Long.toString(h.id())),
+                            "Supprimer la maison « " + h.name() + " » ? Ses élèves n'auront plus de maison."));
+        }
+
+        b.h("Élèves (" + students.size() + ")");
+        if (students.isEmpty()) b.m("Aucun élève : ajoutez-en avec le champ « Élève ».");
+        Map<Long, String> names = new HashMap<>();
+        for (AcademyManager.House h : houses) names.put(h.id(), h.name());
+        for (AcademyManager.Student s : students) {
+            String pid = s.player().toString();
+            String house = s.houseId() == null ? "sans maison" : names.getOrDefault(s.houseId(), "?");
+            b.n(rp(s.player()) + " — " + house + " · " + s.points() + " pts · " + s.parchemins() + " parchemin(s)",
+                    b.act("Maison", "acad.student.house", "p", pid),
+                    b.act("Points", "acad.points", "p", pid),
+                    b.act("Parchemins", "acad.parch", "p", pid),
+                    ViewBuilder.confirm(b.act("Retirer", "acad.student.remove", "p", pid), "Retirer cet élève de l'Académie ?"));
+        }
+        b.m("Les boutons des élèves utilisent les champs ci-dessous. Les points vont à la maison de l'élève et sont annoncés à tout le serveur.");
+
+        String who = hibou.available() ? "nom RP ou n° de hibou" : "nom RP";
+        b.field("f_student", "Élève à ajouter (" + who + ")", "", 32);
+        b.field("f_house", "Maison (nom exact, vide = aucune)", "", 24);
+        b.field("f_points", "Points de maison (négatif pour retirer)", "", 6);
+        b.field("f_reason", "Raison des points", "", 120);
+        b.field("f_names", "Plusieurs élèves (noms séparés par des virgules)", "", 200);
+        b.field("f_qty", "Parchemins à donner (100 = 1 point de compétence)", "1", 4);
+        if (houses.size() < AcademyManager.MAX_HOUSES) {
+            b.field("f_hname", "Nom de la nouvelle maison", "", 24);
+            b.field("f_hcolor", "Couleur de la maison (#RRGGBB, facultatif)", "", 7);
+        }
+
+        b.button(ViewBuilder.nav("Retour", "academy"));
+        b.button(b.act("Ajouter l'élève", "acad.student.add"));
+        b.button(b.act("Points à plusieurs élèves", "acad.points.multi"));
+        if (houses.size() < AcademyManager.MAX_HOUSES) b.button(b.act("Créer une maison", "acad.house.create"));
+        b.button(ViewBuilder.nav("Historique", "acad_log", "id", Long.toString(cid)));
+        return b;
+    }
+
+    private ViewBuilder vAcademyLog(Actor a, Map<String, String> args) {
+        long cid = lng(args, "id");
+        Company c = eco.companies.get(a, cid).join();
+        ViewBuilder b = vb("acad_log", "Historique — " + c.name(), args);
+        Map<Long, String> names = new HashMap<>();
+        for (AcademyManager.House h : eco.academy.houses(a, cid).join()) names.put(h.id(), h.name());
+        List<AcademyManager.LogLine> lines = eco.academy.log(a, cid, 60).join();
+        if (lines.isEmpty()) b.m("Rien pour l'instant.");
+        for (AcademyManager.LogLine l : lines) {
+            String student = l.student() == null ? "" : rp(l.student());
+            String house = l.houseId() == null ? "" : names.getOrDefault(l.houseId(), "maison supprimée");
+            String text = switch (l.kind()) {
+                case "POINTS" -> (l.amount() > 0 ? "+" : "") + l.amount() + " pts " + house + " — " + student + " — " + clip(l.reason(), 50);
+                case "PARCHEMINS" -> l.amount() + " parchemin(s) à " + student;
+                case "STUDENT_ADDED" -> student + " devient élève";
+                case "STUDENT_REMOVED" -> student + " quitte l'Académie";
+                case "STUDENT_HOUSE" -> student + " → maison " + l.reason();
+                case "HOUSE_CREATED" -> "Maison créée : " + l.reason();
+                case "HOUSE_DELETED" -> "Maison supprimée : " + l.reason();
+                default -> l.kind();
+            };
+            b.line(date(l.at()) + "  " + text + "  (par " + rp(l.actor()) + ")", l.amount() < 0 ? "r" : "n");
+        }
+        b.button(ViewBuilder.nav("Retour", "acad", "id", Long.toString(cid)));
+        return b;
+    }
+
+    private String academyAction(Actor a, String action, Map<String, String> g) {
+        long cid = lng(g, "id");
+        switch (action) {
+            case "acad.house.create" -> {
+                String name = arg(g, "f_hname");
+                eco.academy.createHouse(a, cid, name, arg(g, "f_hcolor")).join();
+                return "Maison « " + name + " » créée.";
+            }
+            case "acad.house.delete" -> {
+                eco.academy.deleteHouse(a, cid, lng(g, "h")).join();
+                return "Maison supprimée.";
+            }
+            case "acad.student.add" -> {
+                PlayerManager.PlayerRef p = player(a, arg(g, "f_student"));
+                eco.academy.addStudent(a, cid, p.uuid(), p.name()).join();
+                return rp(p) + " est maintenant élève de l'Académie.";
+            }
+            case "acad.student.remove" -> {
+                eco.academy.removeStudent(a, cid, uuid(g, "p")).join();
+                return "Élève retiré de l'Académie.";
+            }
+            case "acad.student.house" -> {
+                String h = arg(g, "f_house");
+                Long houseId = h.isEmpty() ? null : eco.academy.houseByName(a, cid, h).join().id();
+                String label = eco.academy.setHouse(a, cid, uuid(g, "p"), houseId).join();
+                return rp(uuid(g, "p")) + " : maison " + label + ".";
+            }
+            case "acad.points" -> {
+                return award(a, cid, List.of(uuid(g, "p")), g);
+            }
+            case "acad.points.multi" -> {
+                List<UUID> list = new ArrayList<>();
+                for (String raw : arg(g, "f_names").split("[,;]")) {
+                    if (raw.isBlank()) continue;
+                    list.add(player(a, raw.trim()).uuid());
+                }
+                if (list.isEmpty()) throw new EconomyException("NO_STUDENT", "Écrivez les noms des élèves, séparés par des virgules.");
+                return award(a, cid, list, g);
+            }
+            case "acad.parch" -> {
+                UUID p = uuid(g, "p");
+                int qty = intArg(arg(g, "f_qty").isEmpty() ? "1" : arg(g, "f_qty"), "Parchemins");
+                if (qty < 1 || qty > AcademyManager.MAX_PARCHEMINS)
+                    throw new EconomyException("BAD_QTY", "Entre 1 et " + AcademyManager.MAX_PARCHEMINS + " parchemins.");
+                return giveParchemins(a, cid, p, qty);
+            }
+            default -> throw new EconomyException("BAD_ACTION", "Action inconnue.");
+        }
+    }
+
+    private String award(Actor a, long cid, List<UUID> players, Map<String, String> g) {
+        String raw = arg(g, "f_points");
+        long pts;
+        try { pts = Long.parseLong(raw.replace("+", "").trim()); }
+        catch (NumberFormatException e) { throw new EconomyException("BAD_POINTS", "Points de maison : écrivez un nombre (ex : 10 ou -5)."); }
+        List<AcademyManager.Award> awards = eco.academy.award(a, cid, players, pts, arg(g, "f_reason")).join();
+        StringBuilder sb = new StringBuilder();
+        for (AcademyManager.Award w : awards) {
+            List<String> names = new ArrayList<>();
+            for (UUID u : w.students()) names.add(rp(u));
+            broadcaster.housePoints(w.academy(), w.house(), w.color(), w.amount(), w.reason(), names);
+            if (sb.length() > 0) sb.append(" ");
+            sb.append(w.house()).append(" : ").append(w.amount() > 0 ? "+" : "").append(w.amount()).append(" pts.");
+        }
+        return sb.toString();
+    }
+
+    /** Donne les parchemins (l'élève doit être connecté) puis les enregistre au suivi de l'élève. */
+    public String giveParchemins(Actor a, long cid, UUID student, int qty) {
+        boolean known = cash.onServer(() -> cash.itemExists(PARCHEMIN_ITEM));
+        if (!known) throw new EconomyException("NO_ITEM", "Les parchemins demandent le mod Citizen Compétences sur le serveur.");
+        eco.academy.requireStudent(a, cid, student).join(); // droits du professeur + c'est bien un élève
+        boolean given = cash.onServer(() -> cash.giveItem(student, PARCHEMIN_ITEM, qty));
+        if (!given) throw new EconomyException("OFFLINE", "L'élève doit être connecté pour recevoir ses parchemins.");
+        eco.academy.recordParchemins(a, cid, student, qty).join();
+        return qty + " parchemin(s) remis à " + rp(student) + ".";
     }
 }
