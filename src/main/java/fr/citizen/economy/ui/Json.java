@@ -59,8 +59,11 @@ public final class Json {
     }
 
     /** @return Map, List, String, Long, Double, Boolean ou null. */
-    public static Object parse(String s) {
-        if (s == null || s.length() > MAX_LEN) throw new IllegalArgumentException("JSON trop long");
+    public static Object parse(String s) { return parse(s, MAX_LEN); }
+
+    /** Comme parse(String), avec une longueur maximale choisie (ex. envoi d'une image en base64). */
+    public static Object parse(String s, int maxLen) {
+        if (s == null || s.length() > maxLen) throw new IllegalArgumentException("JSON trop long");
         Parser p = new Parser(s);
         Object v = p.value(0);
         p.ws();

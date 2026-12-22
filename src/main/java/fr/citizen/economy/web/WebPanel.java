@@ -31,8 +31,9 @@ public final class WebPanel {
     static final long SESSION_MS = 2 * 60 * 60_000L;
     static final int MAX_SESSIONS = 200;
     static final int MAX_BODY = 16 * 1024;
-    /** envoi d'une image du journal (base64) */
-    static final int MAX_UPLOAD = 4 * 1024 * 1024;
+    /** image du journal : 10 Mo au plus, envoyee en base64 (+ un tiers) avec la requete */
+    static final int MAX_IMAGE = 10 * 1024 * 1024;
+    static final int MAX_UPLOAD = MAX_IMAGE / 3 * 4 + 64 * 1024;
     static final int MAX_FAILS = 5;
     static final long FAIL_WINDOW_MS = 10 * 60_000L;
 
@@ -133,10 +134,10 @@ public final class WebPanel {
     private Map<String, Object> readBody(HttpExchange ex, int max) throws IOException {
         byte[] raw;
         try (InputStream in = ex.getRequestBody()) { raw = in.readNBytes(max + 1); }
-        if (raw.length > max) throw new BadRequest(max > MAX_BODY ? "Image trop lourde." : "Requête trop grande.");
+        if (raw.length > max) throw new BadRequest(max > MAX_BODY ? "Image trop lourde (10 Mo au maximum)." : "Requête trop grande.");
         if (raw.length == 0) return Map.of();
         try {
-            Object o = Json.parse(new String(raw, StandardCharsets.UTF_8));
+            Object o = Json.parse(new String(raw, StandardCharsets.UTF_8), max + 1);
             if (o instanceof Map<?, ?> m) return (Map<String, Object>) m;
         } catch (RuntimeException ignored) { }
         throw new BadRequest("Requête invalide.");
@@ -362,6 +363,7 @@ public final class WebPanel {
         byte[] data;
         try { data = java.util.Base64.getDecoder().decode(comma >= 0 && b64.startsWith("data:") ? b64.substring(comma + 1) : b64); }
         catch (IllegalArgumentException e) { throw new BadRequest("Image illisible."); }
+        if (data.length > MAX_IMAGE) throw new BadRequest("Image trop lourde (10 Mo au maximum).");
         CompletableFuture<View> f = CompletableFuture.supplyAsync(() -> ui.journalUpload(s.actor(), cid, art, idx, data), worker);
         View v;
         try { v = f.get(30, TimeUnit.SECONDS); }

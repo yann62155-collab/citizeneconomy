@@ -2298,7 +2298,7 @@ public final class UiService {
                 boolean has = r.length > 4 && !r[4].isBlank();
                 if (web(args)) {
                     if (has) b.line(cid + ":" + r[4], "img"); else b.m("Pas encore d'image.");
-                    b.m("PNG ou JPG ; l'image est réduite à 1024 × 1400 pixels au maximum.");
+                    b.m("PNG ou JPG, 10 Mo au maximum ; l'image est réduite à 1024 × 1400 pixels.");
                     b.field("file_image", has ? "Remplacer l'image" : "Choisir une image", cid + ":" + art + ":" + idx, 0);
                 } else {
                     b.m(has ? "Image en place." : "Pas encore d'image : importez-la depuis le site ou la Rédaction du journal.");

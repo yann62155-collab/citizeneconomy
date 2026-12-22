@@ -148,7 +148,8 @@ function fileInput(x, view) {
       view.message = 'Envoi de l\'image…'; view.kind = 'info'; render(view);
       const fields = {};
       document.querySelectorAll('[data-f]').forEach(e => { fields[e.dataset.f] = e.value; });
-      const r = await api('/api/jupload', {c, art, idx, data: cv.toDataURL('image/jpeg', 0.9)});
+      if (file.size > 10 * 1024 * 1024) { view.message = 'Image trop lourde (10 Mo au maximum).'; view.kind = 'err'; render(view); return; }
+      const r = await api('/api/jupload', {c, art, idx, data: cv.toDataURL('image/jpeg', 0.92)});
       if (r.status === 401) return loginScreen(r.data.error);
       if (r.status !== 200 || !r.data.lines) { view.message = r.data.error || 'Erreur.'; view.kind = 'err'; render(view); return; }
       for (const fl of r.data.fields) if (fields[fl.id] !== undefined && !fl.id.startsWith('file_')) fl.value = fields[fl.id];
