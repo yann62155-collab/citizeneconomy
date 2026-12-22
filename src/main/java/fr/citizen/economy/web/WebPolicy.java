@@ -8,8 +8,9 @@ import java.util.Map;
 import java.util.Set;
 
 /**
- * Ce que le panneau web a le droit de faire : la gestion des entreprises pour les patrons ; en plus, toute l'administration du royaume
- * pour le Conseil royal. Jamais la banque personnelle ni les depots/retraits en pieces (ils exigent l'inventaire d'un joueur en jeu).
+ * Ce que le panneau web a le droit de faire : la gestion des entreprises pour les patrons (journal et Academie compris),
+ * la banque personnelle des joueurs connectes (virements, Livret A, apports) ; en plus, toute l'administration du royaume pour le Conseil royal.
+ * Jamais les depots/retraits en pieces (ils exigent l'inventaire d'un joueur en jeu).
  */
 public final class WebPolicy {
     private WebPolicy() { }
@@ -18,12 +19,17 @@ public final class WebPolicy {
 
     static final Set<String> VIEWS = Set.of("companies", "company", "employees", "perms", "salaryhist", "cbank", "cboard", "cinvoices", "ctax",
             "pos", "stock", "stock_item", "recipes", "recipe", "buyback", "sales", "sale", "acct", "acct_journal", "acct_manual",
-            "bank_clients", "bank_rates", "svc_company", "svc_new", "academy", "acad", "acad_log");
+            "bank_clients", "bank_rates", "svc_company", "svc_new", "academy", "acad", "acad_log", "jou", "jou_art");
+
+    /** Compte personnel du joueur connecte (virements, Livret A, apports a la caisse) : pas pour le Conseil royal, qui n'a pas de compte. */
+    static final Set<String> PERSONAL_VIEWS = Set.of("bank");
+    static final Set<String> PERSONAL_ACTIONS = Set.of("bank.transfer", "bank.sav.deposit", "bank.sav.withdraw", "cbank.deposit", "cbank.withdraw");
 
     static final Set<String> ACTIONS = Set.of(
             "open",
             "emp.hire", "emp.fire", "emp.salary", "emp.grade", "emp.perm", "emp.promote", "emp.demote",
             "cbank.pay",
+            "jou.publish", "jou.draft", "jou.delete",
             "ann.publish", "ann.edit", "ann.delete",
             "inv.create", "inv.pay", "inv.refuse", "inv.cancel",
             "tax.pay",
@@ -40,11 +46,11 @@ public final class WebPolicy {
     static boolean adminView(String v) { return v.equals("admin") || v.equals("treasury") || v.startsWith("adm_"); }
 
     public static boolean actionAllowed(String action, boolean council) {
-        return ACTIONS.contains(action) || (council && action.startsWith("adm."));
+        return ACTIONS.contains(action) || (!council && PERSONAL_ACTIONS.contains(action)) || (council && action.startsWith("adm."));
     }
 
     public static boolean viewAllowed(String view, boolean council) {
-        return VIEWS.contains(view) || (council && adminView(view));
+        return VIEWS.contains(view) || (!council && PERSONAL_VIEWS.contains(view)) || (council && adminView(view));
     }
 
     /** L'ecran de retour par defaut ("main") devient la liste des entreprises. */

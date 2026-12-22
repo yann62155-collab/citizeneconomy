@@ -120,6 +120,8 @@ public final class UiService {
             case "acct_journal" -> vAcctJournal(a, args);
             case "acct_manual" -> vAcctManual(a, args);
             case "academy" -> vAcademies(a, args);
+            case "jou" -> vJournal(a, args);
+            case "jou_art" -> vJournalArticle(a, args);
             case "acad" -> vAcademy(a, args);
             case "acad_log" -> vAcademyLog(a, args);
             case "census" -> vCensus(a, args);
@@ -373,6 +375,11 @@ public final class UiService {
 
     private ViewBuilder vBank(Actor a, Map<String, String> args) {
         ViewBuilder b = vb("bank", "Banque personnelle", args);
+        if (a.isCouncil()) {
+            b.r("Le Conseil royal n'a pas de compte personnel : utilisez la Trésorerie royale.");
+            b.button(ViewBuilder.nav("Retour", "main")).button(ViewBuilder.nav("Trésorerie royale", "treasury"));
+            return b;
+        }
         b.g("Solde : " + money(eco.bank.personalBalance(a).join()));
         boolean premium = eco.savings.premium(a.id()).join();
         b.m(premium ? "Compte Premium : aucune limite d'argent." : "Compte basique (gratuit) : plafond de " + money(SavingsManager.BASIC_LIMIT) + ". Le Premium se demande à la banque.");
@@ -467,6 +474,10 @@ public final class UiService {
         for (Company c : list) b.line(c.name() + "  (" + c.matricule() + ")  [" + statusFr(c.status().name()) + "]  " + c.sector(), c.status() == CompanyStatus.ACTIVE ? "n" : "r",
                 ViewBuilder.nav("Ouvrir", "company", "id", Long.toString(c.id())));
         b.button(ViewBuilder.nav("Retour", "main")).button(ViewBuilder.nav("Créer une entreprise", "create"));
+        if (!a.isCouncil()) {
+            b.button(ViewBuilder.nav("Ma banque", "bank"));
+            if (!eco.academy.academiesOf(a).join().isEmpty()) b.button(ViewBuilder.nav("Académie", "academy"));
+        }
         if (a.isCouncil()) b.button(ViewBuilder.nav("Administration", "admin")).button(ViewBuilder.nav("Trésorerie royale", "treasury"));
         return b;
     }
@@ -498,7 +509,7 @@ public final class UiService {
         if (me != null || a.admin()) b.button(ViewBuilder.nav("Services", "svc_company", "id", ids));
         if (can(a, me, Permission.MANAGE_STOCK)) b.button(ViewBuilder.nav("Rachat de minerais", "buyback", "id", ids));
         if ("JOU".equals(c.emblem()) && c.status() == CompanyStatus.ACTIVE && (me != null || a.admin()))
-            b.button(b.act("Rédaction du journal", "ext.journal", "id", ids));
+            b.button(b.act("Rédaction du journal", "ext.journal", "id", ids)).button(ViewBuilder.nav("Articles du journal", "jou", "id", ids));
         if (AcademyManager.isAcademy(c) && (me != null || a.admin())) b.button(ViewBuilder.nav("Académie", "acad", "id", ids));
         if ("BAN".equals(c.emblem()) && c.status() == CompanyStatus.ACTIVE) {
             if (can(a, me, Permission.OPEN_ACCOUNTS)) b.button(ViewBuilder.nav("Clients de la banque", "bank_clients", "id", ids));
@@ -1777,6 +1788,8 @@ public final class UiService {
             // --- académie
             case "acad.house.create", "acad.house.delete", "acad.student.add", "acad.student.remove", "acad.student.house",
                  "acad.points", "acad.points.multi", "acad.parch" -> academyAction(a, action, g);
+            // --- journal (Citizen Journal)
+            case "jou.publish", "jou.draft", "jou.delete" -> journalAction(a, action, g);
             // --- compte personnel
             case "pos.add", "pos.sub", "pos.del", "pos.clear", "pos.checkout" -> saleAction(a, action, g);
             case "stock.create", "stock.update", "stock.toggle", "stock.restock", "stock.adjust", "stock.loss" -> stockAction(a, action, g);
@@ -2114,6 +2127,108 @@ public final class UiService {
 
     /** Objet donné par /professeur et déposé par l'élève dans son panneau de compétences (100 parchemins = 1 point). */
     public static final String PARCHEMIN_ITEM = "citizencompetences:parchemin_academie";
+
+    // ------------------------------------------------------------------ journal (mod Citizen Journal)
+
+    /** Le journal de l'entreprise, si l'acteur en est membre (ou admin) ; manager = patron, gérant ou admin. */
+    private record JouCtx(Company c, boolean manager) { }
+
+    private JouCtx journal(Actor a, long cid) {
+        Company c = eco.companies.get(a, cid).join();
+        Member me = self(a, cid);
+        if (!"JOU".equals(c.emblem())) throw new EconomyException("NOT_JOURNAL", "Cette entreprise n'est pas un journal (emblème JOU).");
+        if (me == null && !a.admin()) throw new EconomyException("FORBIDDEN", "Réservé aux membres du journal.");
+        boolean manager = a.admin() || me.role() == CompanyRole.OWNER || me.role() == CompanyRole.MANAGER;
+        return new JouCtx(c, manager);
+    }
+
+    private static String statutArticle(String s) {
+        return switch (s) {
+            case "PUBLIE" -> "publié";
+            case "PROPOSE" -> "proposé";
+            default -> "brouillon";
+        };
+    }
+
+    private ViewBuilder vJournal(Actor a, Map<String, String> args) {
+        long cid = lng(args, "id");
+        String ids = Long.toString(cid);
+        JouCtx j = journal(a, cid);
+        ViewBuilder b = vb("jou", "Journal — " + j.c().name(), args);
+        b.button(ViewBuilder.nav("Retour", "company", "id", ids));
+        List<String[]> list;
+        try { list = JournalWeb.articles(cid); }
+        catch (IllegalStateException e) { b.r(e.getMessage()); return b; }
+        long proposes = list.stream().filter(r -> "PROPOSE".equals(r[3])).count();
+        long publies = list.stream().filter(r -> "PUBLIE".equals(r[3])).count();
+        long gains = list.stream().mapToLong(r -> Long.parseLong(r[8])).sum();
+        b.g(publies + " article(s) publié(s) · " + proposes + " en attente de publication · " + money(gains) + " gagnés grâce aux réactions Discord");
+        b.m("L'écriture et les images se font en jeu (Rédaction du journal). Ici : relire, publier, remettre en brouillon ou supprimer.");
+        if (list.isEmpty()) b.m("Aucun article pour l'instant.");
+        for (String st : List.of("PROPOSE", "BROUILLON", "PUBLIE")) {
+            List<String[]> part = list.stream().filter(r -> st.equals(r[3])).toList();
+            if (part.isEmpty()) continue;
+            b.h(switch (st) { case "PROPOSE" -> "À publier"; case "BROUILLON" -> "Brouillons"; default -> "Publiés"; });
+            for (String[] r : part) {
+                String title = r[1].isBlank() ? "(sans titre)" : r[1];
+                List<View.Btn> btns = new ArrayList<>();
+                btns.add(ViewBuilder.nav("Lire", "jou_art", "id", ids, "art", r[0]));
+                if (!"PUBLIE".equals(st) && j.manager()) btns.add(ViewBuilder.confirm(b.act("Publier", "jou.publish", "art", r[0]), "Publier « " + clip(title, 40) + " » en jeu et sur Discord ?"));
+                if ("PROPOSE".equals(st)) btns.add(b.act("Brouillon", "jou.draft", "art", r[0]));
+                boolean canDelete = j.manager() || (!"PUBLIE".equals(st) && r[4].equals(a.name()));
+                if (canDelete) btns.add(ViewBuilder.confirm(b.act("Supprimer", "jou.delete", "art", r[0]), "Supprimer définitivement « " + clip(title, 40) + " » ?"));
+                String info = "PUBLIE".equals(st)
+                        ? date(Long.parseLong(r[6])) + " · " + r[7] + " réaction(s) · " + money(Long.parseLong(r[8])) + (r[9].isBlank() ? "" : " · Discord : " + clip(r[9], 40))
+                        : "modifié " + date(Long.parseLong(r[5]));
+                b.line(clip(title, 48) + "  [" + r[2] + "]  par " + r[4] + "  · " + info, "PUBLIE".equals(st) ? "n" : ("PROPOSE".equals(st) ? "g" : "m"), btns.toArray(View.Btn[]::new));
+            }
+        }
+        return b;
+    }
+
+    private ViewBuilder vJournalArticle(Actor a, Map<String, String> args) {
+        long cid = lng(args, "id");
+        long art = lng(args, "art");
+        String ids = Long.toString(cid);
+        JouCtx j = journal(a, cid);
+        ViewBuilder b = vb("jou_art", "Article — " + j.c().name(), args);
+        b.button(ViewBuilder.nav("Retour", "jou", "id", ids));
+        List<String[]> rows;
+        try { rows = JournalWeb.article(cid, art); }
+        catch (IllegalStateException e) { b.r(e.getMessage()); return b; }
+        String[] head = rows.get(0);
+        b.h(head[0].isBlank() ? "(sans titre)" : head[0]);
+        if (!head[1].isBlank()) b.m(head[1]);
+        b.g(head[2] + " · par " + head[3] + " · " + statutArticle(head[4]));
+        b.blank();
+        for (int i = 1; i < rows.size(); i++) {
+            String[] r = rows.get(i);
+            switch (r[0]) {
+                case "IMAGE" -> b.m("[Image] " + (r[1].isBlank() ? "" : r[1]));
+                case "INTERVIEW" -> {
+                    if (!r[1].isBlank()) b.g("— " + r[1]);
+                    if (!r[3].isBlank()) b.n((r[2].isBlank() ? "" : r[2] + " : ") + r[3]);
+                }
+                default -> { for (String para : r[1].split("\n")) if (!para.isBlank()) b.n(para); }
+            }
+        }
+        if (!"PUBLIE".equals(head[4]) && j.manager())
+            b.button(ViewBuilder.confirm(b.act("Publier", "jou.publish"), "Publier cet article en jeu et sur Discord ?"));
+        if ("PROPOSE".equals(head[4])) b.button(b.act("Remettre en brouillon", "jou.draft"));
+        return b;
+    }
+
+    private String journalAction(Actor a, String action, Map<String, String> g) {
+        long cid = lng(g, "id");
+        long art = lng(g, "art");
+        JouCtx j = journal(a, cid);
+        String what = switch (action) { case "jou.publish" -> "publier"; case "jou.draft" -> "brouillon"; default -> "supprimer"; };
+        try {
+            return JournalWeb.action(cid, art, what, a.isCouncil() ? "Conseil royal" : rp(a.id()), a.isCouncil() ? null : a.id(), j.manager());
+        } catch (IllegalStateException e) {
+            throw new EconomyException("JOURNAL", e.getMessage());
+        }
+    }
 
     private ViewBuilder vAcademies(Actor a, Map<String, String> args) {
         List<Company> list = eco.academy.academiesOf(a).join();

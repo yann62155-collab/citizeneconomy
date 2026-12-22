@@ -158,6 +158,23 @@ class WebPanelTest {
     }
 
     @Test
+    void playersGetTheirBankOnTheWebButNeverCoins() throws Exception {
+        String code = web.codes().issue(alice.id(), "Alice");
+        String tok = post("/api/login", "{\"code\":\"" + code + "\"}", null, true).cookie();
+        String home = ui(tok, "open", "{\"to\":\"companies\"}");
+        assertTrue(home.contains("\"bank\""), home);
+        String bank = ui(tok, "open", "{\"to\":\"bank\"}");
+        assertTrue(bank.startsWith("200|") && bank.contains("bank.transfer"), bank);
+        assertFalse(bank.contains("\"bank.deposit\"") || bank.contains("\"bank.withdraw\""), bank);
+        assertTrue(ui(tok, "bank.deposit", "{\"f_amount\":\"5\"}").startsWith("403"));
+        assertTrue(ui(tok, "bank.withdraw", "{\"f_amount\":\"5\"}").startsWith("403"));
+        String fin = ui(tok, "open", "{\"to\":\"cbank\",\"id\":\"" + forge + "\"}");
+        assertTrue(fin.contains("cbank.deposit"), fin);
+        // l'ecran du journal n'existe que pour une entreprise d'embleme JOU
+        assertFalse(ui(tok, "open", "{\"to\":\"jou\",\"id\":\"" + forge + "\"}").contains("\"kind\":\"ok\""));
+    }
+
+    @Test
     void ownerLoginNeedsAOneTimeCodeAndAnOwnedCompany() throws Exception {
         String code = web.codes().issue(alice.id(), "Alice");
         Res r = post("/api/login", "{\"code\":\"" + code + "\"}", null, true);

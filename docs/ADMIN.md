@@ -59,9 +59,10 @@ Le mod ouvre un site de gestion des entreprises, avec les mêmes écrans et les 
 - **Patron** : en jeu, `/ceconomy web` donne un code à 8 chiffres (valable 5 minutes, à usage unique). Réservé aux joueurs qui détiennent une entreprise ; ils gèrent toutes les entreprises qu'ils possèdent.
 - **Conseil royal** : mot de passe (par défaut `2007`). Accès patron à toutes les entreprises : employés, salaires, droits, finances de l'entreprise, annonces, factures, impôts.
 
-**Disponible sur le site** : fiche entreprise, employés (recruter, licencier, salaire, grade, droits, gérant), finances (paiements depuis le compte de l'entreprise), annonces, factures, impôts de l'entreprise.
+**Disponible sur le site** : fiche entreprise, employés (recruter, licencier, salaire, grade, droits, gérant), finances (paiements depuis le compte de l'entreprise), annonces, factures, impôts de l'entreprise, Académie (élèves, maisons, points, parchemins), journal (entreprise JOU : relire, publier, remettre en brouillon ou supprimer les articles ; l'écriture et les images restent en jeu, il faut Citizen Journal 1.1.0 ou plus), clients et taux de la banque (entreprise BAN).
+**Banque personnelle sur le site (joueurs connectés avec leur code)** : solde, historique, virements, Livret A (verser / retirer), apport et retrait entre son compte et la caisse de l'entreprise.
 **Réservé au Conseil royal** : toute la partie administration du menu en jeu (demandes de création, entreprises, joueurs, impôts, transactions, annonces, journal d'audit, réglages, limites, trésorerie royale, sauvegardes). Les patrons n'y ont jamais accès.
-**Non disponible sur le site, pour personne** : banque personnelle, dépôt/retrait en pièces (il faut l'inventaire d'un joueur en jeu).
+**Non disponible sur le site, pour personne** : dépôt/retrait en pièces (il faut l'inventaire d'un joueur en jeu). Le Conseil royal n'a pas de banque personnelle (il passe par la Trésorerie royale).
 
 **Configuration** (fichier de config serveur du mod, section `web`) : `enabled`, `port` (30039), `bindAddress`, `councilPassword`, `publicUrl` (adresse affichée par `/ceconomy web`).
 **À faire :**
