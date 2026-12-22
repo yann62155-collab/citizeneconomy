@@ -31,6 +31,8 @@ public final class WebPanel {
     static final long SESSION_MS = 2 * 60 * 60_000L;
     static final int MAX_SESSIONS = 200;
     static final int MAX_BODY = 16 * 1024;
+    /** envoi d'une image du journal (base64) */
+    static final int MAX_UPLOAD = 4 * 1024 * 1024;
     static final int MAX_FAILS = 5;
     static final long FAIL_WINDOW_MS = 10 * 60_000L;
 
@@ -104,15 +106,17 @@ public final class WebPanel {
             if (method.equals("GET") && (path.equals("/") || path.equals("/index.html"))) { send(ex, 200, "text/html; charset=utf-8", page, null); return; }
             if (method.equals("GET") && path.equals("/auth/discord")) { discordStart(ex); return; }
             if (method.equals("GET") && path.equals("/auth/discord/callback")) { discordCallback(ex); return; }
+            if (method.equals("GET") && path.equals("/api/jimg")) { journalImage(ex); return; }
             if (!method.equals("POST") || !path.startsWith("/api/")) { json(ex, 404, err("Introuvable.")); return; }
             if (!"1".equals(ex.getRequestHeaders().getFirst("X-CE"))) { json(ex, 403, err("Requête refusée.")); return; }
-            Map<String, Object> body = readBody(ex);
+            Map<String, Object> body = readBody(ex, path.equals("/api/jupload") ? MAX_UPLOAD : MAX_BODY);
             switch (path) {
                 case "/api/login" -> login(ex, body);
                 case "/api/info" -> json(ex, 200, Map.of("discord", discordOn()));
                 case "/api/logout" -> { String t = token(ex); if (t != null) sessions.remove(t); sendJson(ex, 200, Map.of("ok", true), "ce_session=; Max-Age=0; Path=/; HttpOnly; SameSite=Strict"); }
                 case "/api/session" -> { Session s = session(ex); if (s == null) json(ex, 401, err("Non connecté.")); else json(ex, 200, who(s)); }
                 case "/api/ui" -> action(ex, body);
+                case "/api/jupload" -> journalUpload(ex, body);
                 default -> json(ex, 404, err("Introuvable."));
             }
         } catch (BadRequest e) {
@@ -126,10 +130,10 @@ public final class WebPanel {
     private static final class BadRequest extends RuntimeException { private static final long serialVersionUID = 1L; BadRequest(String m) { super(m); } }
 
     @SuppressWarnings("unchecked")
-    private Map<String, Object> readBody(HttpExchange ex) throws IOException {
+    private Map<String, Object> readBody(HttpExchange ex, int max) throws IOException {
         byte[] raw;
-        try (InputStream in = ex.getRequestBody()) { raw = in.readNBytes(MAX_BODY + 1); }
-        if (raw.length > MAX_BODY) throw new BadRequest("Requête trop grande.");
+        try (InputStream in = ex.getRequestBody()) { raw = in.readNBytes(max + 1); }
+        if (raw.length > max) throw new BadRequest(max > MAX_BODY ? "Image trop lourde." : "Requête trop grande.");
         if (raw.length == 0) return Map.of();
         try {
             Object o = Json.parse(new String(raw, StandardCharsets.UTF_8));
@@ -331,6 +335,7 @@ public final class WebPanel {
         String to = WebPolicy.normalizeView(args.get("to"));
         if (!WebPolicy.viewAllowed(back, s.council()) || (action.equals("open") && !WebPolicy.viewAllowed(to, s.council()))) { json(ex, 403, err("Écran non disponible sur le panneau web.")); return; }
         args.put("_v", back);
+        args.put("_web", "1");
         if (action.equals("open")) args.put("to", to);
         CompletableFuture<View> f = CompletableFuture.supplyAsync(() -> ui.handle(s.actor(), action, args), worker);
         View v;
@@ -338,6 +343,55 @@ public final class WebPanel {
         catch (TimeoutException e) { json(ex, 504, err("Le serveur met trop de temps à répondre.")); return; }
         catch (InterruptedException | ExecutionException e) { json(ex, 500, err("Erreur interne.")); return; }
         send(ex, 200, "application/json; charset=utf-8", ViewCodec.toJson(WebPolicy.filter(v, s.council())).getBytes(StandardCharsets.UTF_8), null);
+    }
+
+    // ------------------------------------------------------------------ images du journal
+
+    private static long num(Object o) {
+        try { return Long.parseLong(String.valueOf(o).trim()); } catch (NumberFormatException e) { throw new BadRequest("Paramètres invalides."); }
+    }
+
+    private void journalUpload(HttpExchange ex, Map<String, Object> body) throws IOException {
+        Session s = session(ex);
+        if (s == null) { json(ex, 401, err("Session expirée : reconnectez-vous.")); return; }
+        if (!WebPolicy.viewAllowed("jou_block", s.council())) { json(ex, 403, err("Écran non disponible sur le panneau web.")); return; }
+        long cid = num(body.get("c")), art = num(body.get("art"));
+        int idx = (int) num(body.get("idx"));
+        if (!(body.get("data") instanceof String b64) || b64.isEmpty()) throw new BadRequest("Aucune image reçue.");
+        int comma = b64.indexOf(',');
+        byte[] data;
+        try { data = java.util.Base64.getDecoder().decode(comma >= 0 && b64.startsWith("data:") ? b64.substring(comma + 1) : b64); }
+        catch (IllegalArgumentException e) { throw new BadRequest("Image illisible."); }
+        CompletableFuture<View> f = CompletableFuture.supplyAsync(() -> ui.journalUpload(s.actor(), cid, art, idx, data), worker);
+        View v;
+        try { v = f.get(30, TimeUnit.SECONDS); }
+        catch (TimeoutException e) { json(ex, 504, err("Le serveur met trop de temps à répondre.")); return; }
+        catch (InterruptedException | ExecutionException e) { json(ex, 500, err("Erreur interne.")); return; }
+        send(ex, 200, "application/json; charset=utf-8", ViewCodec.toJson(WebPolicy.filter(v, s.council())).getBytes(StandardCharsets.UTF_8), null);
+    }
+
+    private void journalImage(HttpExchange ex) throws IOException {
+        Session s = session(ex);
+        if (s == null) { json(ex, 401, err("Non connecté.")); return; }
+        long cid = -1;
+        String id = "";
+        String q = ex.getRequestURI().getRawQuery();
+        if (q != null) for (String kv : q.split("&")) {
+            int e = kv.indexOf('=');
+            if (e < 0) continue;
+            String k = kv.substring(0, e), v = kv.substring(e + 1);
+            if (k.equals("c")) { try { cid = Long.parseLong(v); } catch (NumberFormatException ignored) { } }
+            if (k.equals("i")) id = v;
+        }
+        if (cid < 0 || !id.matches("[a-f0-9]{32}")) { json(ex, 404, err("Introuvable.")); return; }
+        long fc = cid;
+        String fid = id;
+        CompletableFuture<byte[]> f = CompletableFuture.supplyAsync(() -> ui.journalImage(s.actor(), fc, fid), worker);
+        byte[] png;
+        try { png = f.get(20, TimeUnit.SECONDS); }
+        catch (TimeoutException | InterruptedException | ExecutionException e) { png = null; }
+        if (png == null) { json(ex, 404, err("Introuvable.")); return; }
+        send(ex, 200, "image/png", png, null);
     }
 
     // ------------------------------------------------------------------ reponses
@@ -357,7 +411,7 @@ public final class WebPanel {
         h.set("X-Content-Type-Options", "nosniff");
         h.set("X-Frame-Options", "DENY");
         h.set("Referrer-Policy", "no-referrer");
-        h.set("Content-Security-Policy", "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; connect-src 'self'; img-src data:; base-uri 'none'; form-action 'none'");
+        h.set("Content-Security-Policy", "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; connect-src 'self'; img-src 'self' data: blob:; base-uri 'none'; form-action 'none'");
         if (cookie != null) h.add("Set-Cookie", cookie);
         ex.sendResponseHeaders(code, data.length);
         try (var out = ex.getResponseBody()) { out.write(data); }

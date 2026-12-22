@@ -20,7 +20,7 @@ import java.util.function.LongSupplier;
  * metier qui revalident permissions, soldes et montants. Appeler depuis un thread de travail (appels bloquants).
  */
 public final class UiService {
-    private static final Set<String> KEEP = Set.of("id", "p", "a", "i", "d", "r", "mode", "role", "pr", "s", "per", "rc", "c", "dir", "blk");
+    private static final Set<String> KEEP = Set.of("id", "p", "a", "i", "d", "r", "mode", "role", "pr", "s", "per", "rc", "c", "dir", "blk", "art", "idx");
     private static final long DAY = 86_400_000L;
     private static final int LIST = 25;
 
@@ -55,6 +55,8 @@ public final class UiService {
             rateLimit(a);
             if (action.equals("open")) return render(a, args.getOrDefault("to", "main"), args, null, "info");
             String msg = perform(a, action, args);
+            String go = args.remove("_go"); // ecran suivant choisi par l'action (ex. article cree : editeur)
+            if (go != null) target = go;
             return render(a, action.equals("svc.create") ? "svc_company" : target, args, msg, "ok"); // demande publiee : retour a la liste de l'entreprise
         } catch (Throwable t) {
             Throwable u = EconomyException.unwrap(t);
@@ -122,6 +124,8 @@ public final class UiService {
             case "academy" -> vAcademies(a, args);
             case "jou" -> vJournal(a, args);
             case "jou_art" -> vJournalArticle(a, args);
+            case "jou_edit" -> vJournalEdit(a, args);
+            case "jou_block" -> vJournalBlock(a, args);
             case "acad" -> vAcademy(a, args);
             case "acad_log" -> vAcademyLog(a, args);
             case "census" -> vCensus(a, args);
@@ -1789,7 +1793,7 @@ public final class UiService {
             case "acad.house.create", "acad.house.delete", "acad.student.add", "acad.student.remove", "acad.student.house",
                  "acad.points", "acad.points.multi", "acad.parch" -> academyAction(a, action, g);
             // --- journal (Citizen Journal)
-            case "jou.publish", "jou.draft", "jou.delete" -> journalAction(a, action, g);
+            case "jou.publish", "jou.draft", "jou.delete", "jou.new", "jou.meta", "jou.add", "jou.block", "jou.up", "jou.down", "jou.rmblock", "jou.propose" -> journalAction(a, action, g);
             // --- compte personnel
             case "pos.add", "pos.sub", "pos.del", "pos.clear", "pos.checkout" -> saleAction(a, action, g);
             case "stock.create", "stock.update", "stock.toggle", "stock.restock", "stock.adjust", "stock.loss" -> stockAction(a, action, g);
@@ -2155,7 +2159,7 @@ public final class UiService {
         String ids = Long.toString(cid);
         JouCtx j = journal(a, cid);
         ViewBuilder b = vb("jou", "Journal — " + j.c().name(), args);
-        b.button(ViewBuilder.nav("Retour", "company", "id", ids));
+        b.button(ViewBuilder.nav("Retour", "company", "id", ids)).button(b.act("Nouvel article", "jou.new"));
         List<String[]> list;
         try { list = JournalWeb.articles(cid); }
         catch (IllegalStateException e) { b.r(e.getMessage()); return b; }
@@ -2163,7 +2167,7 @@ public final class UiService {
         long publies = list.stream().filter(r -> "PUBLIE".equals(r[3])).count();
         long gains = list.stream().mapToLong(r -> Long.parseLong(r[8])).sum();
         b.g(publies + " article(s) publié(s) · " + proposes + " en attente de publication · " + money(gains) + " gagnés grâce aux réactions Discord");
-        b.m("L'écriture et les images se font en jeu (Rédaction du journal). Ici : relire, publier, remettre en brouillon ou supprimer.");
+        b.m("Écrivez ici ou en jeu (Rédaction du journal) : un article commencé d'un côté se continue de l'autre.");
         if (list.isEmpty()) b.m("Aucun article pour l'instant.");
         for (String st : List.of("PROPOSE", "BROUILLON", "PUBLIE")) {
             List<String[]> part = list.stream().filter(r -> st.equals(r[3])).toList();
@@ -2173,6 +2177,7 @@ public final class UiService {
                 String title = r[1].isBlank() ? "(sans titre)" : r[1];
                 List<View.Btn> btns = new ArrayList<>();
                 btns.add(ViewBuilder.nav("Lire", "jou_art", "id", ids, "art", r[0]));
+                if (!"PUBLIE".equals(st)) btns.add(ViewBuilder.nav("Modifier", "jou_edit", "id", ids, "art", r[0]));
                 if (!"PUBLIE".equals(st) && j.manager()) btns.add(ViewBuilder.confirm(b.act("Publier", "jou.publish", "art", r[0]), "Publier « " + clip(title, 40) + " » en jeu et sur Discord ?"));
                 if ("PROPOSE".equals(st)) btns.add(b.act("Brouillon", "jou.draft", "art", r[0]));
                 boolean canDelete = j.manager() || (!"PUBLIE".equals(st) && r[4].equals(a.name()));
@@ -2204,7 +2209,10 @@ public final class UiService {
         for (int i = 1; i < rows.size(); i++) {
             String[] r = rows.get(i);
             switch (r[0]) {
-                case "IMAGE" -> b.m("[Image] " + (r[1].isBlank() ? "" : r[1]));
+                case "IMAGE" -> {
+                    if (web(args) && r.length > 4 && !r[4].isBlank()) b.line(cid + ":" + r[4], "img");
+                    b.m(r.length > 4 && !r[4].isBlank() ? (r[1].isBlank() ? "[Image]" : r[1]) : "[Image à ajouter]" + (r[1].isBlank() ? "" : " " + r[1]));
+                }
                 case "INTERVIEW" -> {
                     if (!r[1].isBlank()) b.g("— " + r[1]);
                     if (!r[3].isBlank()) b.n((r[2].isBlank() ? "" : r[2] + " : ") + r[3]);
@@ -2212,22 +2220,177 @@ public final class UiService {
                 default -> { for (String para : r[1].split("\n")) if (!para.isBlank()) b.n(para); }
             }
         }
+        if (!"PUBLIE".equals(head[4])) b.button(ViewBuilder.nav("Modifier", "jou_edit", "id", ids, "art", Long.toString(art)));
         if (!"PUBLIE".equals(head[4]) && j.manager())
             b.button(ViewBuilder.confirm(b.act("Publier", "jou.publish"), "Publier cet article en jeu et sur Discord ?"));
         if ("PROPOSE".equals(head[4])) b.button(b.act("Remettre en brouillon", "jou.draft"));
         return b;
     }
 
+    /** Écran ouvert depuis le panneau web (images et envoi de fichiers). */
+    private static boolean web(Map<String, String> args) { return "1".equals(args.get("_web")); }
+
+    private static String typeBloc(String t) {
+        return switch (t) { case "IMAGE" -> "Image"; case "INTERVIEW" -> "Interview"; default -> "Paragraphe"; };
+    }
+
+    private ViewBuilder vJournalEdit(Actor a, Map<String, String> args) {
+        long cid = lng(args, "id");
+        long art = lng(args, "art");
+        String ids = Long.toString(cid), arts = Long.toString(art);
+        JouCtx j = journal(a, cid);
+        ViewBuilder b = vb("jou_edit", "Rédaction — " + j.c().name(), args);
+        b.button(ViewBuilder.nav("Retour", "jou", "id", ids));
+        List<String[]> rows;
+        try { rows = JournalWeb.article(cid, art); }
+        catch (IllegalStateException e) { b.r(e.getMessage()); return b; }
+        String[] head = rows.get(0);
+        if ("PUBLIE".equals(head[4])) {
+            b.r("Cet article est publié : il ne se modifie plus (supprimez-le puis republiez).");
+            b.button(ViewBuilder.nav("Lire", "jou_art", "id", ids, "art", arts));
+            return b;
+        }
+        b.g("Statut : " + statutArticle(head[4]) + " · par " + head[3]);
+        b.m("Rubriques : Actualité, Interview, Enquête, Chronique, Annonce, Économie, Culture, Aventure.");
+        b.h("Contenu (" + (rows.size() - 1) + " bloc(s), 16 au maximum)");
+        if (rows.size() == 1) b.m("Aucun bloc : ajoutez un paragraphe, une interview ou une image.");
+        for (int i = 1; i < rows.size(); i++) {
+            String[] r = rows.get(i);
+            String idx = Integer.toString(i - 1);
+            String apercu = switch (r[0]) {
+                case "IMAGE" -> (r.length > 4 && !r[4].isBlank() ? "image" : "pas encore d'image") + (r[1].isBlank() ? "" : " · " + r[1]);
+                case "INTERVIEW" -> (r[1].isBlank() ? "(question vide)" : r[1]) + (r[2].isBlank() ? "" : " — " + r[2]);
+                default -> r[1].isBlank() ? "(vide)" : r[1].replace('\n', ' ');
+            };
+            b.line(i + ". " + typeBloc(r[0]) + " : " + clip(apercu, 70), r[1].isBlank() && (r.length < 5 || r[4].isBlank()) && r[3].isBlank() ? "m" : "n",
+                    ViewBuilder.nav("Modifier", "jou_block", "id", ids, "art", arts, "idx", idx),
+                    b.act("↑", "jou.up", "idx", idx), b.act("↓", "jou.down", "idx", idx),
+                    ViewBuilder.confirm(b.act("Supprimer", "jou.rmblock", "idx", idx), "Supprimer le bloc " + i + " ?"));
+        }
+        b.field("f_title", "Titre", args.getOrDefault("f_title", head[0]), 80).field("f_sub", "Sous-titre", args.getOrDefault("f_sub", head[1]), 160).field("f_cat", "Rubrique", args.getOrDefault("f_cat", head[2]), 30);
+        b.button(b.act("Enregistrer", "jou.meta"))
+                .button(b.act("+ Paragraphe", "jou.add", "type", "TEXTE"))
+                .button(b.act("+ Interview", "jou.add", "type", "INTERVIEW"))
+                .button(b.act("+ Image", "jou.add", "type", "IMAGE"))
+                .button(ViewBuilder.nav("Aperçu", "jou_art", "id", ids, "art", arts));
+        if (j.manager()) b.button(ViewBuilder.confirm(b.act("Publier", "jou.publish"), "Publier cet article en jeu et sur Discord ?"));
+        else if (!"PROPOSE".equals(head[4])) b.button(b.act("Proposer au patron", "jou.propose"));
+        b.button(ViewBuilder.confirm(b.act("Supprimer l'article", "jou.delete"), "Supprimer définitivement cet article ?"));
+        return b;
+    }
+
+    private ViewBuilder vJournalBlock(Actor a, Map<String, String> args) {
+        long cid = lng(args, "id");
+        long art = lng(args, "art");
+        int idx = (int) lng(args, "idx");
+        String ids = Long.toString(cid), arts = Long.toString(art);
+        JouCtx j = journal(a, cid);
+        ViewBuilder b = vb("jou_block", "Bloc " + (idx + 1) + " — " + j.c().name(), args);
+        b.button(ViewBuilder.nav("Retour", "jou_edit", "id", ids, "art", arts));
+        List<String[]> rows;
+        try { rows = JournalWeb.article(cid, art); }
+        catch (IllegalStateException e) { b.r(e.getMessage()); return b; }
+        if (idx < 0 || idx + 1 >= rows.size()) { b.r("Bloc introuvable."); return b; }
+        String[] r = rows.get(idx + 1);
+        b.h(typeBloc(r[0]) + " — article « " + clip(rows.get(0)[0].isBlank() ? "sans titre" : rows.get(0)[0], 50) + " »");
+        switch (r[0]) {
+            case "IMAGE" -> {
+                boolean has = r.length > 4 && !r[4].isBlank();
+                if (web(args)) {
+                    if (has) b.line(cid + ":" + r[4], "img"); else b.m("Pas encore d'image.");
+                    b.m("PNG ou JPG ; l'image est réduite à 1024 × 1400 pixels au maximum.");
+                    b.field("file_image", has ? "Remplacer l'image" : "Choisir une image", cid + ":" + art + ":" + idx, 0);
+                } else {
+                    b.m(has ? "Image en place." : "Pas encore d'image : importez-la depuis le site ou la Rédaction du journal.");
+                }
+                b.field("f_text", "Légende", args.getOrDefault("f_text", r[1]), 120);
+            }
+            case "INTERVIEW" -> b.field("f_text", "Question", args.getOrDefault("f_text", r[1]), 200)
+                    .field("f_who", "Personne interviewée", args.getOrDefault("f_who", r[2]), 40)
+                    .field("f_answer", "Réponse", args.getOrDefault("f_answer", r[3]), 1500);
+            default -> b.field("f_text", "Paragraphe", args.getOrDefault("f_text", r[1]), 1500);
+        }
+        b.button(b.act("Enregistrer", "jou.block"));
+        return b;
+    }
+
     private String journalAction(Actor a, String action, Map<String, String> g) {
         long cid = lng(g, "id");
-        long art = lng(g, "art");
         JouCtx j = journal(a, cid);
-        String what = switch (action) { case "jou.publish" -> "publier"; case "jou.draft" -> "brouillon"; default -> "supprimer"; };
+        String by = a.isCouncil() ? "Conseil royal" : rp(a.id());
+        UUID byId = a.isCouncil() ? null : a.id();
         try {
-            return JournalWeb.action(cid, art, what, a.isCouncil() ? "Conseil royal" : rp(a.id()), a.isCouncil() ? null : a.id(), j.manager());
+            if (action.equals("jou.new")) {
+                long art = JournalWeb.creer(cid, j.c().name(), a.isCouncil() ? "Conseil royal" : a.name(), byId);
+                g.put("art", Long.toString(art));
+                g.put("_go", "jou_edit");
+                return "Nouvel article créé : donnez-lui un titre puis ajoutez le contenu.";
+            }
+            long art = lng(g, "art");
+            // depuis l'editeur, le titre saisi est enregistre avec l'action (rien n'est perdu en ajoutant un bloc)
+            if (g.containsKey("f_title") && !action.equals("jou.delete") && !action.equals("jou.meta"))
+                JournalWeb.modifier(cid, art, "meta", Map.of("titre", arg(g, "f_title"), "sous_titre", arg(g, "f_sub"), "rubrique", arg(g, "f_cat")));
+            return switch (action) {
+                case "jou.meta" -> JournalWeb.modifier(cid, art, "meta", Map.of("titre", arg(g, "f_title"), "sous_titre", arg(g, "f_sub"), "rubrique", arg(g, "f_cat")));
+                case "jou.add" -> {
+                    String msg = JournalWeb.modifier(cid, art, "ajouter", Map.of("type", arg(g, "type")));
+                    g.put("idx", Integer.toString(JournalWeb.article(cid, art).size() - 2));
+                    g.put("_go", "jou_block");
+                    yield msg;
+                }
+                case "jou.block" -> {
+                    String msg = JournalWeb.modifier(cid, art, "bloc", Map.of("index", arg(g, "idx"), "texte", arg(g, "f_text"), "qui", arg(g, "f_who"), "reponse", arg(g, "f_answer")));
+                    g.put("_go", "jou_edit");
+                    yield msg;
+                }
+                case "jou.up" -> JournalWeb.modifier(cid, art, "monter", Map.of("index", arg(g, "idx")));
+                case "jou.down" -> JournalWeb.modifier(cid, art, "descendre", Map.of("index", arg(g, "idx")));
+                case "jou.rmblock" -> JournalWeb.modifier(cid, art, "retirer", Map.of("index", arg(g, "idx")));
+                case "jou.propose" -> {
+                    String msg = JournalWeb.modifier(cid, art, "proposer", Map.of());
+                    g.put("_go", "jou");
+                    yield msg;
+                }
+                case "jou.publish" -> {
+                    String msg = JournalWeb.action(cid, art, "publier", by, byId, j.manager());
+                    if ("jou_edit".equals(g.get("_v"))) g.put("_go", "jou");
+                    yield msg;
+                }
+                case "jou.draft" -> JournalWeb.action(cid, art, "brouillon", by, byId, j.manager());
+                default -> {
+                    String msg = JournalWeb.action(cid, art, "supprimer", by, byId, j.manager());
+                    g.put("_go", "jou");
+                    yield msg;
+                }
+            };
         } catch (IllegalStateException e) {
             throw new EconomyException("JOURNAL", e.getMessage());
         }
+    }
+
+    /** Image envoyée depuis le panneau web pour un bloc image ; renvoie l'écran du bloc. */
+    public View journalUpload(Actor a, long cid, long art, int idx, byte[] data) {
+        Map<String, String> args = new LinkedHashMap<>();
+        args.put("id", Long.toString(cid)); args.put("art", Long.toString(art)); args.put("idx", Integer.toString(idx)); args.put("_web", "1");
+        String msg, kind;
+        try {
+            rateLimit(a);
+            journal(a, cid);
+            msg = JournalWeb.image(cid, art, idx, data);
+            kind = "ok";
+        } catch (Throwable t) {
+            Throwable u = EconomyException.unwrap(t);
+            msg = u instanceof EconomyException || u instanceof IllegalStateException ? u.getMessage() : "Erreur interne (voir les journaux du serveur).";
+            kind = "err";
+        }
+        try { return render(a, "jou_block", args, msg, kind); }
+        catch (Throwable t) { return render(a, "companies", Map.of(), msg, "err"); }
+    }
+
+    /** PNG d'une image du journal pour le panneau web, null si l'acteur n'y a pas accès. */
+    public byte[] journalImage(Actor a, long cid, String imageId) {
+        try { journal(a, cid); return JournalWeb.imageData(cid, imageId); }
+        catch (RuntimeException e) { return null; }
     }
 
     private ViewBuilder vAcademies(Actor a, Map<String, String> args) {
