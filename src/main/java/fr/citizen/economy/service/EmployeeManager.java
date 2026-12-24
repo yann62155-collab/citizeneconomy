@@ -25,7 +25,7 @@ public final class EmployeeManager {
                 throw new EconomyException("FORBIDDEN", "Vous ne pouvez pas définir de salaire.");
             long now = System.currentTimeMillis();
             Records.touchPlayer(c, target, targetName, now);
-            long empId = Sql.insert(c, "INSERT INTO employees(company_id,player_uuid,role,grade,salary,permissions,hired_at) VALUES (?,?, 'EMPLOYEE','Employé',?,?,?)",
+            long empId = Sql.insert(c, "INSERT INTO employees(company_id,player_uuid,role,grade,salary,permissions,hired_at) VALUES (?,?, 'EMPLOYEE','Apprenti',?,?,?)",
                     companyId, target, sal, PermissionManager.defaultsFor(CompanyRole.EMPLOYEE), now);
             Sql.update(c, "INSERT INTO employee_salary_history(employee_id,old_salary,new_salary,changed_by,changed_at) VALUES (?,0,?,?,?)",
                     empId, sal, actor.id().toString(), now);
@@ -56,9 +56,12 @@ public final class EmployeeManager {
             Authority a = PermissionManager.authorize(c, actor, companyId, Permission.MANAGE_EMPLOYEES, true);
             Member t = target(c, companyId, target);
             if (!a.canManage(t)) throw new EconomyException("FORBIDDEN", "Vous n'avez pas autorité sur ce membre.");
-            String g = Validation.text(grade, 2, 32, "Grade");
+            if (t.role() != CompanyRole.EMPLOYEE) throw new EconomyException("BAD_GRADE", "Le patron et le gérant ont déjà tous les droits du métier.");
+            String g = GradeManager.normalize(grade);
+            if (g == null) throw new EconomyException("BAD_GRADE", "Grade invalide : Apprenti, Employé ou Confirmé.");
             long now = System.currentTimeMillis();
             Sql.update(c, "UPDATE employees SET grade=? WHERE id=?", g, t.employeeId());
+            Records.notify(c, target, "GRADE", "Votre grade dans « " + a.company().name() + " » : " + GradeManager.label("EMPLOYEE", g) + ".", now);
             Records.audit(c, actor.id(), "EMPLOYEE_GRADE", "company", companyId, target + " -> " + g, now);
             return null;
         });

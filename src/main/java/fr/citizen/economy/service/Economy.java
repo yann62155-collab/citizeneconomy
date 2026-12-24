@@ -32,6 +32,7 @@ public final class Economy {
     public final AcademyManager academy;
     public final LoanManager loans;
     public final AcademyCoinManager academyCoins;
+    public final GradeManager grades;
     public final EconomyScheduler scheduler;
 
     public Economy(Database db, Consumer<String> log) {
@@ -61,6 +62,7 @@ public final class Economy {
         academy = new AcademyManager(db);
         loans = new LoanManager(db);
         academyCoins = new AcademyCoinManager(db);
+        grades = new GradeManager(db);
         scheduler = new EconomyScheduler(db, tax, payroll, invoices, notifications, savings, System::currentTimeMillis, log);
         scheduler.loans(loans);
     }

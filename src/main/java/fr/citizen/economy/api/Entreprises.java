@@ -50,6 +50,15 @@ public final class Entreprises {
         }).join();
     }
 
+    /**
+     * Grades du joueur pour Citizen Metiers : une ligne par entreprise active
+     * { matricule, niveau (0 apprenti, 1 employe, 2 confirme / gerant / patron), objets apprenti (virgules), objets employe, choisi (1/0) }.
+     * « choisi » = 0 : le patron n'a encore rien choisi, aucun grade n'est bride.
+     */
+    public static List<String[]> grades(UUID player) {
+        return rt().db().read(c -> fr.citizen.economy.service.GradeManager.forPlayer(c, player)).join();
+    }
+
     /** Toutes les entreprises actives d'un emblème : lignes { id, nom, matricule }. */
     public static List<String[]> parEmbleme(String emblem) {
         return rt().db().read(c -> {

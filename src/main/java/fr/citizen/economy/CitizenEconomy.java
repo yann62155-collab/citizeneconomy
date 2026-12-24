@@ -36,6 +36,7 @@ public class CitizenEconomy {
         NeoForge.EVENT_BUS.addListener(this::onServerStopped);
         NeoForge.EVENT_BUS.addListener(this::onTick);
         NeoForge.EVENT_BUS.addListener(this::onLogin);
+        NeoForge.EVENT_BUS.addListener(this::onLogout);
         NeoForge.EVENT_BUS.addListener(fr.citizen.economy.platform.ChestEvents::onUse);
         NeoForge.EVENT_BUS.addListener(fr.citizen.economy.platform.ChestEvents::onPlace);
         NeoForge.EVENT_BUS.addListener(fr.citizen.economy.platform.ChestEvents::onBreak);
@@ -53,6 +54,11 @@ public class CitizenEconomy {
     private void onTick(ServerTickEvent.Post e) {
         EconomyRuntime rt = EconomyRuntime.current();
         if (rt != null) rt.tick();
+    }
+
+    private void onLogout(PlayerEvent.PlayerLoggedOutEvent e) {
+        EconomyRuntime rt = EconomyRuntime.current();
+        if (rt != null && e.getEntity() instanceof ServerPlayer p) rt.onLogout(p);
     }
 
     private void onLogin(PlayerEvent.PlayerLoggedInEvent e) {

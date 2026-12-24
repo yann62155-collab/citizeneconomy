@@ -266,6 +266,15 @@ public final class EconomyRuntime {
         }
     }
 
+    /** Deconnexion : fin de service automatique dans toutes ses entreprises. */
+    public void onLogout(ServerPlayer player) {
+        java.util.UUID id = player.getUUID();
+        executor.execute(() -> {
+            try { economy.grades.endAll(id, System.currentTimeMillis()).join(); }
+            catch (Throwable t) { CitizenEconomy.LOGGER.warn("Fin de service à la déconnexion : {}", t.toString()); }
+        });
+    }
+
     public void onLogin(ServerPlayer player) {
         executor.execute(() -> {
             try {

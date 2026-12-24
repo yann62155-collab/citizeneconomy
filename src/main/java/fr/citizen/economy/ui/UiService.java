@@ -93,6 +93,7 @@ public final class UiService {
             case "bank_clients" -> vBankClients(a, args);
             case "bank_rates" -> vBankRates(a, args);
             case "loans" -> vLoans(a, args);
+            case "grades" -> vGrades(a, args);
             case "loan_new" -> vLoanNew(a, args);
             case "loan" -> vLoan(a, args);
             case "create" -> vCreate(a, args);
@@ -649,6 +650,8 @@ public final class UiService {
         if ("JOU".equals(c.emblem()) && c.status() == CompanyStatus.ACTIVE && (me != null || a.admin()))
             b.button(b.act("Rédaction du journal", "ext.journal", "id", ids)).button(ViewBuilder.nav("Articles du journal", "jou", "id", ids));
         if (AcademyManager.isAcademy(c) && (me != null || a.admin())) b.button(ViewBuilder.nav("Académie", "acad", "id", ids));
+        if (me != null && c.status() == CompanyStatus.ACTIVE)
+            b.button(eco.grades.onDuty(a.id(), c.id()).join() ? b.act("Fin de mon service", "shift.end", "id", ids) : b.act("Prendre mon service", "shift.start", "id", ids));
         if ("BAN".equals(c.emblem()) && c.status() == CompanyStatus.ACTIVE) {
             if (can(a, me, Permission.OPEN_ACCOUNTS)) b.button(ViewBuilder.nav("Clients de la banque", "bank_clients", "id", ids));
             if (a.admin() || (me != null && me.role() == CompanyRole.OWNER)) b.button(ViewBuilder.nav("Taux et tarifs", "bank_rates", "id", ids));
@@ -662,6 +665,58 @@ public final class UiService {
         return b;
     }
 
+    // ------------------------------------------------------------------ grades : objets du metier
+
+    private static String duree(long ms) {
+        long min = ms / 60_000L;
+        return (min / 60) + " h " + String.format("%02d", min % 60);
+    }
+
+    private static final int GRADE_PAGE = 10;
+
+    private ViewBuilder vGrades(Actor a, Map<String, String> args) {
+        long cid = lng(args, "id");
+        String ids = Long.toString(cid);
+        Company c = eco.companies.get(a, cid).join();
+        Member me = self(a, cid);
+        boolean manage = can(a, me, Permission.MANAGE_EMPLOYEES);
+        ViewBuilder b = vb("grades", "Objets par grade — " + c.name(), args);
+        b.button(ViewBuilder.nav("Retour", "employees", "id", ids));
+        if (!MetiersWeb.available()) { b.r("Citizen Métiers (1.14.0 ou plus) n'est pas installé sur le serveur."); return b; }
+        String metier = MetiersWeb.metier(c.matricule(), c.name(), c.sector(), c.emblem());
+        if (metier == null) { b.m("Cette entreprise n'a pas de métier réservé : tous ses membres fabriquent librement."); return b; }
+        List<String> all = MetiersWeb.objets(metier);
+        Map<String, String> chosen = eco.grades.items(a, cid).join();
+        int n = all.size(), maxApp = n * GradeManager.APPRENTI_PCT / 100, maxEmp = n * GradeManager.EMPLOYE_PCT / 100;
+        long app = chosen.values().stream().filter("APPRENTI"::equals).count();
+        b.h("Métier : " + MetiersWeb.metierName(metier) + " — " + n + " objets réservés");
+        b.g("Apprentis : " + app + " / " + maxApp + " objets (30 %) · Employés : " + chosen.size() + " / " + maxEmp + " (70 %, objets des apprentis compris) · Confirmés, gérant et patron : tout.");
+        if (chosen.isEmpty()) b.m("Rien n'est encore choisi : pour l'instant tous les grades fabriquent tout le métier. Dès le premier objet choisi, les grades s'appliquent.");
+        String q = args.containsKey("q") ? arg(args, "q") : arg(args, "f_q");
+        String ql = q.toLowerCase(Locale.ROOT).trim();
+        List<String> list = all.stream().filter(it -> ql.isEmpty() || it.contains(ql.replace(' ', '_'))).toList();
+        int pg = 0;
+        try { pg = Math.max(0, Integer.parseInt(arg(args, "pg"))); } catch (NumberFormatException ignored) { }
+        int pages = Math.max(1, (list.size() + GRADE_PAGE - 1) / GRADE_PAGE);
+        pg = Math.min(pg, pages - 1);
+        for (String it : list.subList(pg * GRADE_PAGE, Math.min(list.size(), (pg + 1) * GRADE_PAGE))) {
+            String cur = chosen.getOrDefault(it, "CONFIRME");
+            String curFr = switch (cur) { case "APPRENTI" -> "Apprenti et plus"; case "EMPLOYE" -> "Employé et plus"; default -> "Confirmé seulement"; };
+            List<View.Btn> btns = new ArrayList<>();
+            if (manage) for (String[] gg : new String[][]{{"APPRENTI", "Apprenti"}, {"EMPLOYE", "Employé"}, {"CONFIRME", "Confirmé"}})
+                if (!gg[0].equals(cur)) btns.add(b.act(gg[1], "grade.item", "it", it, "g", gg[0], "q", q, "pg", Integer.toString(pg)));
+            String nice = it.substring(it.indexOf(':') + 1).replace('_', ' ') + (it.startsWith("minecraft:") ? "" : "  (" + it.substring(0, it.indexOf(':')) + ")");
+            b.line(nice + " — " + curFr, "APPRENTI".equals(cur) ? "g" : "EMPLOYE".equals(cur) ? "n" : "m", btns.toArray(new View.Btn[0]));
+        }
+        if (list.isEmpty()) b.m("Aucun objet ne correspond.");
+        b.m("Page " + (pg + 1) + " / " + pages);
+        b.field("f_q", "Chercher un objet (nom anglais, ex. sword, iron)", q, 32);
+        b.button(b.act("Chercher", "grade.search"));
+        if (pg > 0) b.button(b.act("Précédent", "grade.search", "q", q, "pg", Integer.toString(pg - 1)));
+        if (pg + 1 < pages) b.button(b.act("Suivant", "grade.search", "q", q, "pg", Integer.toString(pg + 1)));
+        return b;
+    }
+
     private ViewBuilder vEmployees(Actor a, Map<String, String> args) {
         long cid = lng(args, "id");
         Company c = eco.companies.get(a, cid).join();
@@ -669,13 +724,20 @@ public final class UiService {
         List<Member> members = eco.employees.members(a, cid).join();
         ViewBuilder b = vb("employees", "Employés — " + c.name(), args);
         boolean manage = can(a, me, Permission.MANAGE_EMPLOYEES);
+        Map<UUID, GradeManager.Hours> hours = eco.grades.hours(a, cid, clock.getAsLong()).join();
+        b.m("Grades : Apprenti 30 % du métier, Employé 70 %, Confirmé 100 % (objets choisis par le patron). Heures : depuis la dernière paie · ce mois-ci.");
         for (Member m : members) {
             String ids = Long.toString(cid), pid = m.player().toString();
             boolean canSee = can(a, me, Permission.MANAGE_SALARIES) || m.player().equals(a.id());
             List<Btn> top = new ArrayList<>();
             if (canSee) top.add(ViewBuilder.nav("Historique", "salaryhist", "id", ids, "p", pid));
             if (can(a, me, Permission.MANAGE_PERMISSIONS) && m.role() != CompanyRole.OWNER) top.add(ViewBuilder.nav("Droits", "perms", "id", ids, "p", pid));
-            b.line(m.name() + " — " + m.grade() + " (" + roleFr(m.role()) + ")" + (canSee ? " — " + money(m.salary()) : ""), m.role() == CompanyRole.OWNER ? "g" : "n", top.toArray(new Btn[0]));
+            GradeManager.Hours h = hours.get(m.player());
+            String hrs = (manage || m.player().equals(a.id()))
+                    ? " — " + duree(h == null ? 0 : h.periodMillis()) + " · mois " + duree(h == null ? 0 : h.monthMillis()) + (h != null && h.onDuty() ? " · en service" : "")
+                    : (h != null && h.onDuty() ? " — en service" : "");
+            b.line(m.name() + " — " + GradeManager.label(m.role().name(), m.grade()) + (canSee ? " — " + money(m.salary()) : "") + hrs,
+                    m.role() == CompanyRole.OWNER ? "g" : (h != null && h.onDuty() ? "g" : "n"), top.toArray(new Btn[0]));
             boolean ownRow = me != null && me.role() == CompanyRole.OWNER && m.player().equals(a.id()); // le patron règle son propre salaire
             boolean manageable = a.admin() || a.isCouncil() || ownRow || (me != null && m.role() != CompanyRole.OWNER && !m.player().equals(a.id())
                     && (me.role() == CompanyRole.OWNER || (me.role() == CompanyRole.MANAGER && m.role() == CompanyRole.EMPLOYEE)));
@@ -683,7 +745,9 @@ public final class UiService {
                 List<Btn> acts = new ArrayList<>();
                 if (can(a, me, Permission.MANAGE_SALARIES)) acts.add(b.act("Salaire", "emp.salary", "p", pid));
                 if (manage) {
-                    acts.add(b.act("Grade", "emp.grade", "p", pid));
+                    if (m.role() == CompanyRole.EMPLOYEE)
+                        for (String gr : GradeManager.GRADES)
+                            if (!gr.equals(GradeManager.normalize(m.grade()))) acts.add(b.act(gr, "emp.grade", "p", pid, "g", gr));
                     if (m.role() != CompanyRole.OWNER) acts.add(ViewBuilder.confirm(b.act("Licencier", "emp.fire", "p", pid), "Licencier " + m.name() + " ?"));
                 }
                 if (!acts.isEmpty()) b.m("   Actions (utilisent les champs ci-dessous)", acts.toArray(new Btn[0]));
@@ -691,9 +755,8 @@ public final class UiService {
         }
         if (manage) b.field("f_player", "Citoyen à recruter (" + (hibou.available() ? "nom RP ou n° de hibou" : "nom RP") + ")", "", 32);
         if (manage || can(a, me, Permission.MANAGE_SALARIES)) b.field("f_salary", "Salaire (écus par période)", "", 14);
-        if (manage) b.field("f_grade", "Grade", "", 32);
         b.button(ViewBuilder.nav("Retour", a.admin() && me == null ? "adm_companies" : "company", "id", Long.toString(cid)));
-        if (manage) b.button(b.act("Recruter", "emp.hire"));
+        if (manage) b.button(b.act("Recruter", "emp.hire")).button(ViewBuilder.nav("Objets par grade", "grades", "id", Long.toString(cid)));
         return b;
     }
 
@@ -2046,7 +2109,22 @@ public final class UiService {
                 eco.employees.setSalary(a, lng(g, "id"), uuid(g, "p"), amountOrZero(arg(g, "f_salary"))).join();
                 yield "Salaire modifié (effet à la prochaine paie).";
             }
-            case "emp.grade" -> { eco.employees.setGrade(a, lng(g, "id"), uuid(g, "p"), arg(g, "f_grade")).join(); yield "Grade modifié."; }
+            case "emp.grade" -> {
+                String gr = arg(g, "g").isBlank() ? arg(g, "f_grade") : arg(g, "g");
+                eco.employees.setGrade(a, lng(g, "id"), uuid(g, "p"), gr).join();
+                yield "Grade modifié : " + GradeManager.normalize(gr) + ".";
+            }
+            case "grade.search" -> { if (!g.containsKey("q")) g.put("q", arg(g, "f_q")); yield ""; }
+            case "grade.item" -> {
+                long cid = lng(g, "id");
+                Company co = eco.companies.get(a, cid).join();
+                String metier = MetiersWeb.metier(co.matricule(), co.name(), co.sector(), co.emblem());
+                if (metier == null) throw new EconomyException("NO_METIER", "Cette entreprise n'a pas de métier réservé (Citizen Métiers).");
+                eco.grades.setItem(a, cid, arg(g, "it"), arg(g, "g"), MetiersWeb.objets(metier).size()).join();
+                yield "Objet mis à jour.";
+            }
+            case "shift.start" -> { eco.grades.start(a, lng(g, "id")).join(); yield "Vous prenez votre service. Bon travail !"; }
+            case "shift.end" -> { long d = eco.grades.end(a, lng(g, "id")).join(); yield "Fin de service : " + duree(d) + " effectuées."; }
             case "emp.perm" -> {
                 long cid = lng(g, "id");
                 UUID p = uuid(g, "p");
