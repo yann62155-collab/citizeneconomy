@@ -271,7 +271,8 @@ public final class HouseEvents {
         }
         if (ev == null) return;
         try {
-            NeoForge.EVENT_BUS.addListener(EventPriority.LOWEST, true, (Class) ev, (Consumer<Object>) HouseEvents::onWgDecision);
+            Consumer handler = (Consumer<Object>) HouseEvents::onWgDecision;
+            NeoForge.EVENT_BUS.addListener(EventPriority.LOWEST, true, (Class) ev, handler);
             wgRegistered = true;
             CitizenEconomy.LOGGER.info("Maisons : accroché au port WorldGuard (le locataire construit dans sa maison).");
         } catch (Throwable t) {

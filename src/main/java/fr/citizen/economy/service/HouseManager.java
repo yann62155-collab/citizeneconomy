@@ -74,7 +74,7 @@ public final class HouseManager {
 
     /** L'acteur est membre de cette agence immobiliere active (ou admin). */
     private static void requireAgent(Connection c, Actor a, long agencyId) throws SQLException {
-        Authority au = PermissionManager.authorize(c, a, agencyId, null, false);
+        PermissionManager.Authority au = PermissionManager.authorize(c, a, agencyId, null, false);
         if (!EMBLEM.equalsIgnoreCase(au.company().emblem() == null ? "" : au.company().emblem().trim()))
             throw new EconomyException("FORBIDDEN", "Réservé aux agences immobilières (emblème IMM).");
         if (au.company().status() != CompanyStatus.ACTIVE) throw new EconomyException("COMPANY_NOT_ACTIVE", "L'agence n'est pas active.");

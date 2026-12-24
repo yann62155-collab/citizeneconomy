@@ -77,6 +77,21 @@ class GradeTest {
     }
 
     @Test
+    void professionShowsGradeAndTrade() {
+        assertEquals("Maître forgeron", eco.census.autoProfession(boss.id()).join());
+        assertEquals("Apprenti forgeron", eco.census.autoProfession(worker.id()).join());
+        eco.employees.setGrade(boss, forge, worker.id(), "Employé").join();
+        assertEquals("Forgeron", eco.census.autoProfession(worker.id()).join());
+        eco.employees.setGrade(boss, forge, worker.id(), "Confirmé").join();
+        assertEquals("Forgeron confirmé", eco.census.autoProfession(worker.id()).join());
+        eco.employees.promoteToManager(boss, forge, worker.id()).join();
+        assertEquals("Gérant forgeron", eco.census.autoProfession(worker.id()).join());
+        assertEquals("Apprenti tavernier", CensusManager.title("Taverne", "TAV", "EMPLOYEE", "Apprenti"));
+        assertEquals("Agent immobilier confirmé", CensusManager.title("", "IMM", "EMPLOYEE", "Confirmé"));
+        assertEquals("Mercenaire", CensusManager.title("Mercenaire", "", "EMPLOYEE", "Apprenti"));
+    }
+
+    @Test
     void shiftsAreCountedAndClosedOnLogout() {
         assertEquals("FORBIDDEN", code(() -> eco.grades.start(other, forge).join()));
         assertEquals("NOT_ON_DUTY", code(() -> eco.grades.end(worker, forge).join()));

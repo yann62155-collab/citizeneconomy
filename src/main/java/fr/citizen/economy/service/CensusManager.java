@@ -19,7 +19,7 @@ import java.util.regex.Pattern;
  */
 public final class CensusManager {
     public static final int MAX_NAME = 20;
-    public static final int MAX_PROFESSION = 24;
+    public static final int MAX_PROFESSION = 32;
     public static final int MAX_AGE = 999;
     public static final String NO_JOB = "Sans emploi";
     private static final Pattern NAME = Pattern.compile("^[\\p{L}][\\p{L} '\\-]*$");
@@ -53,22 +53,60 @@ public final class CensusManager {
         return db.read(c -> Sql.one(c, SELECT + "WHERE c.player_uuid = ?", ENTRY, player));
     }
 
-    /** Profession automatique : secteur de l'entreprise ACTIVE du joueur, ou "Sans emploi". */
+    /**
+     * Profession automatique : grade et metier de l'entreprise ACTIVE du joueur (patron, sinon gerant, sinon employe),
+     * ex. « Apprenti forgeron », « Forgeron confirmé », « Maître tavernier ». Sans metier connu : le secteur. Sinon "Sans emploi".
+     */
     public CompletableFuture<String> autoProfession(UUID player) {
-        return db.read(c -> Sql.one(c, "SELECT co.sector FROM employees e JOIN companies co ON co.id = e.company_id "
+        return db.read(c -> Sql.one(c, "SELECT co.sector, COALESCE(co.emblem,''), e.role, COALESCE(e.grade,'') FROM employees e JOIN companies co ON co.id = e.company_id "
                         + "WHERE e.player_uuid = ? AND e.fired_at IS NULL AND co.status = 'ACTIVE' "
                         + "ORDER BY CASE e.role WHEN 'OWNER' THEN 0 WHEN 'MANAGER' THEN 1 ELSE 2 END, e.hired_at LIMIT 1",
-                rs -> rs.getString(1), player).orElse(NO_JOB));
+                rs -> title(rs.getString(1), rs.getString(2), rs.getString(3), rs.getString(4)), player).orElse(NO_JOB));
+    }
+
+    /** Nom du metier (personne) pour un embleme, ou null. */
+    static String trade(String emblem) {
+        String k = emblem == null ? "" : emblem.trim().toUpperCase(java.util.Locale.ROOT);
+        return switch (k) {
+            case "FOR", "FORGERON" -> "forgeron";
+            case "MEN", "MENUISIER" -> "menuisier";
+            case "RES", "RESTAURANT" -> "restaurateur";
+            case "TAV", "TAVERNE" -> "tavernier";
+            case "POT", "POTIONNISTE" -> "potionniste";
+            case "POI", "POISSONNIER" -> "poissonnier";
+            case "CON", "CONCESSIONNAIRE" -> "concessionnaire";
+            case "LIB", "LIBRAIRIE" -> "libraire";
+            case "HOP", "HOPITAL" -> "médecin";
+            case "JOU", "JOURNAL" -> "journaliste";
+            case "ACA", "ACADEMIE" -> "professeur";
+            case "BAN", "BANQUE" -> "banquier";
+            case "IMM", "AGENT_IMMOBILIER" -> "agent immobilier";
+            default -> null;
+        };
+    }
+
+    /** « Apprenti forgeron », « Forgeron », « Forgeron confirmé », « Gérant forgeron », « Maître forgeron ». */
+    static String title(String sector, String emblem, String role, String grade) {
+        String t = trade(emblem);
+        if (t == null) return sector == null || sector.isBlank() ? NO_JOB : sector;
+        String cap = Character.toUpperCase(t.charAt(0)) + t.substring(1);
+        if ("OWNER".equals(role)) return "Maître " + t;
+        if ("MANAGER".equals(role)) return "Gérant " + t;
+        return switch (GradeManager.level(role, grade)) {
+            case 0 -> "Apprenti " + t;
+            case 2 -> cap + " confirmé";
+            default -> cap;
+        };
     }
 
     /** Toutes les fiches resolues, pour la liste Tab (une seule lecture). */
     public CompletableFuture<Map<UUID, Card>> cards() {
         return db.read(c -> {
             Map<UUID, String> jobs = new HashMap<>();
-            Sql.query(c, "SELECT e.player_uuid, co.sector FROM employees e JOIN companies co ON co.id = e.company_id "
+            Sql.query(c, "SELECT e.player_uuid, co.sector, COALESCE(co.emblem,''), e.role, COALESCE(e.grade,'') FROM employees e JOIN companies co ON co.id = e.company_id "
                     + "WHERE e.fired_at IS NULL AND co.status = 'ACTIVE' "
                     + "ORDER BY e.player_uuid, CASE e.role WHEN 'OWNER' THEN 0 WHEN 'MANAGER' THEN 1 ELSE 2 END, e.hired_at", rs -> {
-                jobs.putIfAbsent(UUID.fromString(rs.getString(1)), rs.getString(2));
+                jobs.putIfAbsent(UUID.fromString(rs.getString(1)), title(rs.getString(2), rs.getString(3), rs.getString(4), rs.getString(5)));
                 return 1;
             });
             Map<UUID, Card> out = new HashMap<>();
