@@ -22,6 +22,8 @@ public final class ModItems {
     public static final DeferredItem<Item> SILVER = ITEMS.registerSimpleItem("coin_silver", new Item.Properties().stacksTo(64));
     public static final DeferredItem<Item> GOLD = ITEMS.registerSimpleItem("coin_gold", new Item.Properties().stacksTo(64).rarity(Rarity.UNCOMMON));
     public static final DeferredItem<Item> PLATINUM = ITEMS.registerSimpleItem("coin_platinum", new Item.Properties().stacksTo(64).rarity(Rarity.RARE));
+    /** Piece academique : gagnee par les eleves (1 par heure de jeu), rachetee par la banque. */
+    public static final DeferredItem<Item> ACADEMY_COIN = ITEMS.registerSimpleItem("piece_academique", new Item.Properties().stacksTo(64).rarity(Rarity.UNCOMMON));
 
     public static final DeferredHolder<CreativeModeTab, CreativeModeTab> TAB = TABS.register("main", () -> CreativeModeTab.builder()
             .title(Component.translatable("itemGroup.citizeneconomy"))
@@ -31,6 +33,7 @@ public final class ModItems {
                 out.accept(SILVER.get());
                 out.accept(GOLD.get());
                 out.accept(PLATINUM.get());
+                out.accept(ACADEMY_COIN.get());
             }).build());
 
     private ModItems() { }

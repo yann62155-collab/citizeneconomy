@@ -390,6 +390,10 @@ public final class UiService {
         b.g("Solde : " + money(eco.bank.personalBalance(a).join()));
         boolean premium = eco.savings.premium(a.id()).join();
         b.m(premium ? "Compte Premium : aucune limite d'argent." : "Compte basique (gratuit) : plafond de " + money(SavingsManager.BASIC_LIMIT) + ". Le Premium se demande à la banque.");
+        AcademyCoinManager.Progress prog = eco.academyCoins.progress(a.id()).join();
+        if (prog != null)
+            b.m("Élève de l'Académie : 1 pièce académique par heure de jeu, à échanger à la banque (" + money(AcademyCoinManager.STUDENT_PRICE)
+                    + " la pièce). Prochaine pièce dans " + (AcademyCoinManager.MINUTES_PER_COIN - prog.minutes()) + " min · " + prog.coinsTotal() + " gagnée(s).");
         Optional<SavingsManager.Livret> lv = eco.savings.livret(a.id()).join();
         if (lv.isPresent()) {
             SavingsManager.Rates r = lv.get().rates();
@@ -648,7 +652,12 @@ public final class UiService {
         if ("BAN".equals(c.emblem()) && c.status() == CompanyStatus.ACTIVE) {
             if (can(a, me, Permission.OPEN_ACCOUNTS)) b.button(ViewBuilder.nav("Clients de la banque", "bank_clients", "id", ids));
             if (a.admin() || (me != null && me.role() == CompanyRole.OWNER)) b.button(ViewBuilder.nav("Taux et tarifs", "bank_rates", "id", ids));
-            if (can(a, me, Permission.OPEN_ACCOUNTS) || can(a, me, Permission.MANAGE_FINANCES)) b.button(ViewBuilder.nav("Prêts", "loans", "id", ids));
+            if (can(a, me, Permission.OPEN_ACCOUNTS) || can(a, me, Permission.MANAGE_FINANCES)) {
+                b.button(ViewBuilder.nav("Prêts", "loans", "id", ids));
+                b.button(ViewBuilder.confirm(b.act("Racheter les pièces académiques", "bank.acadcoins", "id", ids),
+                        "Racheter toutes les pièces académiques de votre inventaire ? La banque reçoit " + money(AcademyCoinManager.VALUE)
+                                + " par pièce (pensez à donner " + money(AcademyCoinManager.STUDENT_PRICE) + " par pièce à l'élève)."));
+            }
         }
         return b;
     }
@@ -1963,6 +1972,7 @@ public final class UiService {
                 eco.savings.openPremium(a, uuid(g, "p"), txId(a, g, action + ":" + g.get("p"))).join();
                 yield "Compte Premium ouvert.";
             }
+            case "bank.acadcoins" -> academyCoinBuyback(a, g);
             case "loan.eval" -> {
                 if (!arg(g, "f_player").isBlank()) g.put("p", player(a, arg(g, "f_player")).uuid().toString());
                 if (arg(g, "p").isBlank()) throw new EconomyException("BAD_TARGET", "Indiquez le citoyen (nom RP).");
@@ -2217,6 +2227,22 @@ public final class UiService {
     // ------------------------------------------------------------------ argent physique
 
     /** Retire les pieces, credite le compte ; en cas d'echec ou de rejeu, les pieces sont rendues. */
+    /** Le banquier rachete les pieces academiques de son inventaire : elles sont retirees puis la banque est creditee. */
+    private String academyCoinBuyback(Actor a, Map<String, String> g) {
+        if (!eco.academyCoins.canBuy(a).join()) throw new EconomyException("FORBIDDEN", "Réservé aux banquiers (droit « Ouvrir les comptes » ou « Gérer les finances »).");
+        Integer taken = cash.onServer(() -> {
+            int n = Math.min(cash.countItem(a.id(), AcademyCoinManager.ITEM), AcademyCoinManager.MAX_PER_BUYBACK);
+            return n <= 0 ? 0 : cash.removeItem(a.id(), AcademyCoinManager.ITEM, n);
+        });
+        int n = taken == null ? 0 : taken;
+        if (n <= 0) throw new EconomyException("NO_COINS", "Vous n'avez aucune pièce académique dans votre inventaire.");
+        long paid;
+        try { paid = eco.academyCoins.buyback(a, n, txId(a, g, "bank.acadcoins")).join(); }
+        catch (RuntimeException e) { cash.onServer(() -> cash.giveItem(a.id(), AcademyCoinManager.ITEM, n)); throw e; }
+        if (paid == 0) { cash.onServer(() -> cash.giveItem(a.id(), AcademyCoinManager.ITEM, n)); return "Rachat déjà enregistré."; }
+        return n + " pièce" + (n > 1 ? "s" : "") + " académique" + (n > 1 ? "s" : "") + " rachetée" + (n > 1 ? "s" : "") + " : " + money(paid) + " versés à la banque.";
+    }
+
     private String cashDeposit(Actor a, Map<String, String> g) {
         long amt = amount(arg(g, "f_amount"));
         CoinMath.Plan plan = takeCoins(a, amt);
@@ -2578,6 +2604,7 @@ public final class UiService {
         }
 
         b.h("Élèves (" + students.size() + ")");
+        b.m("Chaque élève reçoit 1 pièce académique par heure de jeu ; la banque la lui rachète " + money(AcademyCoinManager.STUDENT_PRICE) + ".");
         if (students.isEmpty()) b.m("Aucun élève : ajoutez-en avec le champ « Élève ».");
         Map<Long, String> names = new HashMap<>();
         for (AcademyManager.House h : houses) names.put(h.id(), h.name());

@@ -82,6 +82,37 @@ public final class NeoForgeCash implements CashPlatform {
     }
 
     @Override
+    public int countItem(UUID player, String itemId) {
+        ServerPlayer p = find(player);
+        ResourceLocation rl = ResourceLocation.tryParse(itemId);
+        if (p == null || rl == null || !BuiltInRegistries.ITEM.containsKey(rl)) return 0;
+        Item item = BuiltInRegistries.ITEM.get(rl);
+        Inventory inv = p.getInventory();
+        int n = 0;
+        for (int i = 0; i < inv.getContainerSize(); i++) if (inv.getItem(i).is(item)) n += inv.getItem(i).getCount();
+        return n;
+    }
+
+    @Override
+    public int removeItem(UUID player, String itemId, int max) {
+        ServerPlayer p = find(player);
+        ResourceLocation rl = ResourceLocation.tryParse(itemId);
+        if (p == null || rl == null || !BuiltInRegistries.ITEM.containsKey(rl)) return 0;
+        Item item = BuiltInRegistries.ITEM.get(rl);
+        Inventory inv = p.getInventory();
+        int left = max;
+        for (int i = 0; i < inv.getContainerSize() && left > 0; i++) {
+            ItemStack s = inv.getItem(i);
+            if (!s.is(item)) continue;
+            int take = Math.min(left, s.getCount());
+            s.shrink(take);
+            left -= take;
+        }
+        p.containerMenu.broadcastChanges();
+        return max - left;
+    }
+
+    @Override
     public boolean itemExists(String itemId) {
         ResourceLocation rl = ResourceLocation.tryParse(itemId);
         return rl != null && BuiltInRegistries.ITEM.containsKey(rl);

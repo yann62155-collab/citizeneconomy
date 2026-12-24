@@ -22,6 +22,12 @@ public interface CashPlatform {
     /** Donne un objet d'un autre mod (ex. citizencompetences:parchemin_academie). @return false si le joueur n'est pas connecté ou l'objet inconnu. */
     default boolean giveItem(UUID player, String itemId, int count) { return false; }
 
+    /** Nombre d'exemplaires de l'objet dans l'inventaire du joueur (0 s'il n'est pas connecté). */
+    default int countItem(UUID player, String itemId) { return 0; }
+
+    /** Retire jusqu'à « max » exemplaires de l'objet. @return le nombre retiré */
+    default int removeItem(UUID player, String itemId, int max) { return 0; }
+
     /** true si l'objet existe (le mod qui le fournit est installé). */
     default boolean itemExists(String itemId) { return false; }
 }

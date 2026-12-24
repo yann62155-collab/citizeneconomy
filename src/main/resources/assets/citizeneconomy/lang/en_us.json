@@ -1,6 +1,7 @@
 {
   "item.citizeneconomy.coin_bronze": "Bronze Coin (1 écu)",
   "item.citizeneconomy.coin_silver": "Silver Coin (10 écus)",
+  "item.citizeneconomy.piece_academique": "Academy Coin",
   "item.citizeneconomy.coin_gold": "Gold Coin (100 écus)",
   "item.citizeneconomy.coin_platinum": "Platinum Coin (1000 écus)",
   "itemGroup.citizeneconomy": "Citizen Economy",

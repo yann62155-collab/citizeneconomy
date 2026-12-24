@@ -32,6 +32,7 @@ public final class EconomyRuntime {
     private volatile boolean notifyBusy;
     private volatile boolean censusBusy;
     private volatile boolean loansBusy;
+    private volatile boolean coinsBusy;
 
     private EconomyRuntime(MinecraftServer server, Database db) {
         this.server = server;
@@ -93,6 +94,18 @@ public final class EconomyRuntime {
 
     public ExecutorService executor() { return executor; }
     public Database db() { return db; }
+
+    /** Thread serveur : une piece academique par heure de jeu (inventaire plein : elle tombe au sol). */
+    private void giveAcademyCoins(java.util.List<java.util.UUID> earned) {
+        for (java.util.UUID id : earned) {
+            net.minecraft.server.level.ServerPlayer p = server.getPlayerList().getPlayer(id);
+            if (p == null) continue;
+            net.minecraft.world.item.ItemStack coin = new net.minecraft.world.item.ItemStack(ModItems.ACADEMY_COIN.get());
+            if (!p.getInventory().add(coin) && !coin.isEmpty()) p.drop(coin, false);
+            p.sendSystemMessage(net.minecraft.network.chat.Component.literal("⚜ +1 pièce académique pour une heure de jeu. Échangez-la à la banque.")
+                    .withStyle(net.minecraft.ChatFormatting.GOLD));
+        }
+    }
 
     /**
      * Prets en cours dont l'emprunteur n'est plus whitelist : reprise du reste du par la banque,
@@ -182,6 +195,19 @@ public final class EconomyRuntime {
                 catch (Throwable t) { CitizenEconomy.LOGGER.error("Membres des coffres d'entreprise", t); }
                 finally { chestBusy = false; }
             });
+        }
+        if (ticks % 1200 == 600 && !coinsBusy) { // pieces academiques : une minute de jeu de plus pour les eleves connectes
+            java.util.List<java.util.UUID> online = server.getPlayerList().getPlayers().stream().map(net.minecraft.world.entity.Entity::getUUID).toList();
+            if (!online.isEmpty()) {
+                coinsBusy = true;
+                executor.execute(() -> {
+                    try {
+                        java.util.List<java.util.UUID> earned = economy.academyCoins.minute(online, System.currentTimeMillis()).join();
+                        if (!earned.isEmpty()) server.execute(() -> giveAcademyCoins(earned));
+                    } catch (Throwable t) { CitizenEconomy.LOGGER.error("Pièces académiques", t); }
+                    finally { coinsBusy = false; }
+                });
+            }
         }
         if (ticks % 18000 == 900 && !loansBusy) { // prets : whitelist verifiee toutes les 15 minutes
             loansBusy = true;
