@@ -65,7 +65,8 @@ class LoanTest {
         assertEquals("FORBIDDEN", code(() -> eco.loans.offer(boss, teller.id(), 100, 10, 1000).join())); // membre de la banque
         assertEquals("INSUFFICIENT_FUNDS", code(() -> eco.loans.offer(boss, bob.id(), 5000, 10, 1000).join()));
 
-        LoanManager.Risk r = eco.loans.risk(teller, bob.id(), 1000, 10).join(); // le guichetier peut evaluer
+        assertEquals("FORBIDDEN", code(() -> eco.loans.risk(alice, bob.id(), 1000, 10).join())); // pas de la banque
+        LoanManager.Risk r = eco.loans.risk(boss, bob.id(), 1000, 10).join();
         assertTrue(r.score() >= 0 && r.score() <= 100);
 
         long id = eco.loans.offer(boss, bob.id(), 1000, 10, 1000).join(); // 10 % : 1100 a rendre, 110 par jour
