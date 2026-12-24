@@ -31,6 +31,7 @@ public final class EconomyRuntime {
     private volatile boolean schedulerBusy;
     private volatile boolean notifyBusy;
     private volatile boolean censusBusy;
+    private volatile boolean loansBusy;
 
     private EconomyRuntime(MinecraftServer server, Database db) {
         this.server = server;
@@ -92,6 +93,21 @@ public final class EconomyRuntime {
 
     public ExecutorService executor() { return executor; }
     public Database db() { return db; }
+
+    /**
+     * Prets en cours dont l'emprunteur n'est plus whitelist : reprise du reste du par la banque,
+     * apres confirmation a deux verifications d'au moins 10 minutes d'ecart (evite une liste en cours de rechargement).
+     */
+    private void checkLoanWhitelist() {
+        long now = System.currentTimeMillis();
+        for (fr.citizen.economy.service.LoanManager.Borrower b : economy.loans.borrowers().join()) {
+            Boolean listed = Whitelist.isListed(server, b.player(), b.mcName());
+            if (listed == null) return; // whitelist inactive ou illisible : on ne reprend rien
+            if (listed) { if (b.unlistedSince() != 0) economy.loans.listed(b.loanId()).join(); continue; }
+            long got = economy.loans.unlisted(b.loanId(), now, 10 * 60_000L).join();
+            if (got >= 0) CitizenEconomy.LOGGER.info("Prêt n°{} : {} n'est plus whitelist, {} écus repris par la banque.", b.loanId(), b.mcName(), got);
+        }
+    }
 
     /** Relit tout de suite le recensement (ex. apres un changement de personnage) au lieu d'attendre 5 s. */
     public void refreshCensusNow() {
@@ -165,6 +181,14 @@ public final class EconomyRuntime {
                 try { locks.loadMembers(economy.chests.snapshot().join()); }
                 catch (Throwable t) { CitizenEconomy.LOGGER.error("Membres des coffres d'entreprise", t); }
                 finally { chestBusy = false; }
+            });
+        }
+        if (ticks % 18000 == 900 && !loansBusy) { // prets : whitelist verifiee toutes les 15 minutes
+            loansBusy = true;
+            executor.execute(() -> {
+                try { checkLoanWhitelist(); }
+                catch (Throwable t) { CitizenEconomy.LOGGER.error("Prêts : vérification de la whitelist", t); }
+                finally { loansBusy = false; }
             });
         }
         if ((ticks == 20 || ticks % 100 == 50) && !censusBusy) { // recensement : toutes les 5 secondes

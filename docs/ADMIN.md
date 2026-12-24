@@ -136,6 +136,18 @@ Un coffre ordinaire marqué au nom d'une entreprise : seuls ses membres (patron,
 - **Plafond de sécurité du taux** : 1 % par jour par défaut ; un administrateur peut le changer (écran *Taux et tarifs*, bouton « Fixer le plafond »).
 - Limites connues : un versement juste avant minuit rapporte le rendement complet du jour ; pas de fermeture de Livret ; le contrôle d'intégrité des livrets est `SavingsManager.verify()` (non affiché en jeu).
 
+
+## Banque : prêts aux joueurs
+
+Bouton **Prêts** sur la fiche de l'entreprise banque (emblème BAN), visible avec le droit « Ouvrir les comptes » ou « Gérer les finances ».
+
+1. **Évaluer le risque** : nom RP du citoyen, montant et durée (1 à 90 jours). Le score va de 0 (sûr) à 100 (très risqué). Il tient compte de l'épargne (compte et Livret A), des revenus des 30 derniers jours face à l'échéance, de l'ancienneté sur le serveur, des factures en retard ou refusées, des prêts déjà remboursés, manqués ou repris, des prêts en cours et du compte Premium. Un taux est conseillé (5 % à 35 % selon le risque).
+2. **Proposer le prêt** (patron ou gérant de la banque) : la banque choisit le taux d'emprunt, en % sur toute la durée. Le joueur reçoit l'offre, valable 3 jours, et l'accepte ou la refuse dans *Ma banque*. À l'acceptation, le montant passe du compte de la banque à celui du joueur.
+3. **Chaque jour**, l'échéance (total à rendre ÷ nombre de jours) est prélevée sur le compte du joueur au profit de la banque. S'il n'a pas assez, ce qu'il a est prélevé, l'échéance est notée comme manquée et le reste est reporté. Le joueur peut rembourser tout de suite (« Rembourser maintenant »).
+4. **Plus whitelist** (whitelist de Citizen Discord, sinon celle de Minecraft ; vérifiée toutes les 15 minutes et confirmée par deux vérifications à 10 minutes d'écart) : le reste dû est repris automatiquement sur le compte du joueur, puis sur son Livret A. Ce qui ne peut pas être repris est noté comme perte de la banque. Si aucune whitelist n'est active, rien n'est repris.
+
+La banque ne prête pas à ses propres membres, et un joueur n'a qu'une offre en attente à la fois.
+
 ## Recettes de fabrication (stock)
 
 - Écran **Stock → Recettes** (en jeu et sur le panneau web). Réservé au droit « Gérer le stock » ; la lecture suit les droits de lecture du stock.

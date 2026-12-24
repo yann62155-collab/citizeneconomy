@@ -19,16 +19,18 @@ public final class WebPolicy {
 
     static final Set<String> VIEWS = Set.of("companies", "company", "employees", "perms", "salaryhist", "cbank", "cboard", "cinvoices", "ctax",
             "pos", "stock", "stock_item", "recipes", "recipe", "buyback", "sales", "sale", "acct", "acct_journal", "acct_manual",
-            "bank_clients", "bank_rates", "svc_company", "svc_new", "academy", "acad", "acad_log", "jou", "jou_art", "jou_edit", "jou_block");
+            "bank_clients", "bank_rates", "svc_company", "svc_new", "academy", "acad", "acad_log", "jou", "jou_art", "jou_edit", "jou_block", "loans", "loan_new", "loan");
 
     /** Compte personnel du joueur connecte (virements, Livret A, apports a la caisse) : pas pour le Conseil royal, qui n'a pas de compte. */
     static final Set<String> PERSONAL_VIEWS = Set.of("bank");
-    static final Set<String> PERSONAL_ACTIONS = Set.of("bank.transfer", "bank.sav.deposit", "bank.sav.withdraw", "cbank.deposit", "cbank.withdraw");
+    static final Set<String> PERSONAL_ACTIONS = Set.of("bank.transfer", "bank.sav.deposit", "bank.sav.withdraw", "cbank.deposit", "cbank.withdraw",
+            "bank.loan.accept", "bank.loan.refuse", "bank.loan.repay");
 
     static final Set<String> ACTIONS = Set.of(
             "open",
             "emp.hire", "emp.fire", "emp.salary", "emp.grade", "emp.perm", "emp.promote", "emp.demote",
             "cbank.pay",
+            "loan.eval", "loan.offer", "loan.cancel",
             "jou.publish", "jou.draft", "jou.delete", "jou.new", "jou.meta", "jou.add", "jou.block", "jou.up", "jou.down", "jou.rmblock", "jou.propose",
             "ann.publish", "ann.edit", "ann.delete",
             "inv.create", "inv.pay", "inv.refuse", "inv.cancel",

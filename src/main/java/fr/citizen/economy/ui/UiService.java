@@ -20,7 +20,7 @@ import java.util.function.LongSupplier;
  * metier qui revalident permissions, soldes et montants. Appeler depuis un thread de travail (appels bloquants).
  */
 public final class UiService {
-    private static final Set<String> KEEP = Set.of("id", "p", "a", "i", "d", "r", "mode", "role", "pr", "s", "per", "rc", "c", "dir", "blk", "art", "idx");
+    private static final Set<String> KEEP = Set.of("id", "p", "a", "i", "d", "r", "mode", "role", "pr", "s", "per", "rc", "c", "dir", "blk", "art", "idx", "l", "amt", "days");
     private static final long DAY = 86_400_000L;
     private static final int LIST = 25;
 
@@ -92,6 +92,9 @@ public final class UiService {
             case "bank" -> vBank(a, args);
             case "bank_clients" -> vBankClients(a, args);
             case "bank_rates" -> vBankRates(a, args);
+            case "loans" -> vLoans(a, args);
+            case "loan_new" -> vLoanNew(a, args);
+            case "loan" -> vLoan(a, args);
             case "create" -> vCreate(a, args);
             case "companies" -> vCompanies(a, args);
             case "company" -> vCompany(a, args);
@@ -395,6 +398,25 @@ public final class UiService {
             for (SavingsManager.Entry e : eco.savings.entries(a.id(), 4).join())
                 b.line(date(e.at()) + "  " + (e.delta() > 0 ? "+" : "") + money(e.delta()) + "  " + e.note() + "  (livret " + money(e.balanceAfter()) + ")", e.delta() > 0 ? "n" : "r");
         }
+        List<LoanManager.Loan> loans = eco.loans.mine(a.id()).join();
+        if (!loans.isEmpty()) {
+            b.h("Mes prêts");
+            for (LoanManager.Loan l : loans) {
+                if ("OFFER".equals(l.status())) {
+                    b.line("Offre n°" + l.id() + " : " + money(l.principal()) + " prêtés, " + money(l.totalDue()) + " à rendre en " + l.days() + " jours ("
+                                    + money(l.dailyAmount()) + " prélevés chaque jour, taux " + pct(l.rateBp()) + ")", "g",
+                            ViewBuilder.confirm(b.act("Accepter", "bank.loan.accept", "l", Long.toString(l.id())),
+                                    "Accepter le prêt ? " + money(l.principal()) + " arrivent sur votre compte ; " + money(l.dailyAmount())
+                                            + " seront prélevés chaque jour jusqu'à " + money(l.totalDue()) + ". Si vous n'êtes plus whitelist, la banque reprend le reste dû."),
+                            b.act("Refuser", "bank.loan.refuse", "l", Long.toString(l.id())));
+                } else {
+                    b.line("Prêt n°" + l.id() + " : reste " + money(l.remaining()) + " sur " + money(l.totalDue()) + " · " + money(l.dailyAmount()) + " prélevés chaque jour"
+                                    + (l.missedDays() > 0 ? " · " + l.missedDays() + " échéance(s) manquée(s)" : ""), l.missedDays() > 0 ? "r" : "n",
+                            ViewBuilder.confirm(b.act("Rembourser maintenant", "bank.loan.repay", "l", Long.toString(l.id())),
+                                    "Rembourser maintenant ce qui reste (" + money(l.remaining()) + ", ou tout votre solde s'il est plus petit) ?"));
+                }
+            }
+        }
         b.h("Dernières opérations");
         historyLines(b, eco.bank.personalHistory(a, 12, 0).join());
         b.field("f_amount", "Montant (écus)", "", 14).field("f_target", "Destinataire (" + (hibou.available() ? "nom RP ou n° de hibou" : "nom RP") + ")", "", 32).field("f_desc", "Description", "", 80);
@@ -448,6 +470,114 @@ public final class UiService {
             b.button(b.act("Fixer le plafond", "bank.maxrate"));
         }
         return b;
+    }
+
+    // ------------------------------------------------------------------ prets (banque, embleme BAN)
+
+    private static String loanStatus(String s) {
+        return switch (s) {
+            case "OFFER" -> "offre en attente";
+            case "ACTIVE" -> "en cours";
+            case "REPAID" -> "remboursé";
+            case "RECOVERED" -> "repris (plus whitelist)";
+            case "REFUSED" -> "refusé par le joueur";
+            default -> "annulé";
+        };
+    }
+
+    private ViewBuilder vLoans(Actor a, Map<String, String> args) {
+        boolean closed = "1".equals(args.get("closed"));
+        long bank = eco.savings.bank().join().orElseThrow(() -> new EconomyException("NO_BANK", "Aucune entreprise « banque » active."));
+        String ids = Long.toString(bank);
+        ViewBuilder b = vb("loans", closed ? "Prêts terminés" : "Prêts de la banque", args);
+        List<LoanManager.Loan> list = eco.loans.ofBank(a, closed).join();
+        if (!closed) {
+            long owed = list.stream().filter(l -> "ACTIVE".equals(l.status())).mapToLong(LoanManager.Loan::remaining).sum();
+            long n = list.stream().filter(l -> "ACTIVE".equals(l.status())).count();
+            b.g(n + " prêt(s) en cours · " + money(owed) + " encore dus à la banque");
+            b.m("L'échéance est prélevée chaque jour sur le compte du joueur. S'il n'est plus whitelist, le reste dû est repris sur son compte puis son Livret A.");
+        }
+        if (list.isEmpty()) b.m(closed ? "Aucun prêt terminé." : "Aucun prêt en cours.");
+        for (LoanManager.Loan l : list) {
+            String lid = Long.toString(l.id());
+            List<View.Btn> btns = new ArrayList<>();
+            btns.add(ViewBuilder.nav("Détail", "loan", "id", ids, "l", lid));
+            if ("OFFER".equals(l.status())) btns.add(ViewBuilder.confirm(b.act("Annuler", "loan.cancel", "l", lid), "Retirer l'offre de prêt n°" + l.id() + " ?"));
+            String info = switch (l.status()) {
+                case "ACTIVE" -> "reste " + money(l.remaining()) + " / " + money(l.totalDue()) + " · " + money(l.dailyAmount()) + "/jour"
+                        + (l.missedDays() > 0 ? " · " + l.missedDays() + " manquée(s)" : "");
+                case "OFFER" -> "offre : " + money(l.principal()) + " sur " + l.days() + " j à " + pct(l.rateBp());
+                case "RECOVERED" -> "repris " + money(l.repaid()) + (l.loss() > 0 ? " · perte " + money(l.loss()) : "");
+                default -> loanStatus(l.status()) + " · " + money(l.repaid()) + " remboursés";
+            };
+            b.line("n°" + l.id() + " · " + l.playerName() + " · " + info + " · risque " + l.riskScore(),
+                    l.missedDays() > 0 || l.loss() > 0 ? "r" : ("OFFER".equals(l.status()) ? "m" : "n"), btns.toArray(new View.Btn[0]));
+        }
+        b.button(ViewBuilder.nav("Retour", "company", "id", ids));
+        if (closed) { b.button(ViewBuilder.nav("Prêts en cours", "loans", "id", ids)); return b; }
+        b.button(ViewBuilder.nav("Prêts terminés", "loans", "id", ids, "closed", "1"));
+        b.field("f_player", "Citoyen (nom RP)", arg(args, "f_player"), 32).field("f_amount", "Montant prêté (écus)", "", 14).field("f_days", "Durée (jours, 1 à " + LoanManager.MAX_DAYS + ")", "14", 3);
+        b.button(b.act("Évaluer le risque", "loan.eval"));
+        return b;
+    }
+
+    private ViewBuilder vLoanNew(Actor a, Map<String, String> args) {
+        long bank = eco.savings.bank().join().orElseThrow(() -> new EconomyException("NO_BANK", "Aucune entreprise « banque » active."));
+        String ids = Long.toString(bank);
+        UUID p = uuid(args, "p");
+        long amt = lng(args, "amt");
+        int days = (int) lng(args, "days");
+        ViewBuilder b = vb("loan_new", "Nouveau prêt", args);
+        LoanManager.Risk r = eco.loans.risk(a, p, amt, days).join();
+        b.h(rp(p) + " — " + money(amt) + " sur " + days + " jour(s)");
+        b.line("Risque : " + r.score() + " / 100 (" + r.level() + ")", r.score() < 25 ? "g" : r.score() < 50 ? "n" : "r");
+        b.m("Épargne (compte + Livret A) : " + money(r.wealth()) + " · revenus des 30 derniers jours : " + money(r.income30()));
+        for (LoanManager.Factor f : r.factors())
+            b.line((f.points() > 0 ? "+" : "") + f.points() + "  " + f.label(), f.points() > 0 ? "r" : "g");
+        if (r.factors().isEmpty()) b.m("Pas encore d'historique financier : risque moyen.");
+        b.g("Taux conseillé : " + pct(r.suggestedRateBp()) + " sur la durée du prêt");
+        String rate = args.containsKey("f_rate") && !arg(args, "f_rate").isBlank() ? arg(args, "f_rate") : rateText(r.suggestedRateBp());
+        int rateBp;
+        try { rateBp = pctBp(rate); } catch (RuntimeException e) { rateBp = r.suggestedRateBp(); }
+        long total = amt + (amt * rateBp + 9_999) / 10_000;
+        b.m("Avec ce taux : " + money(total) + " à rembourser, soit " + money((total + days - 1) / days) + " prélevés chaque jour.");
+        b.field("f_amount", "Montant prêté (écus)", Long.toString(amt), 14).field("f_days", "Durée (jours)", Integer.toString(days), 3)
+                .field("f_rate", "Taux d'emprunt, % sur la durée du prêt", rate, 7);
+        b.button(ViewBuilder.nav("Retour", "loans", "id", ids)).button(b.act("Recalculer", "loan.eval"))
+                .button(ViewBuilder.confirm(b.act("Proposer le prêt", "loan.offer"), "Proposer ce prêt à " + rp(p) + " ? Il devra l'accepter dans sa banque."));
+        return b;
+    }
+
+    private ViewBuilder vLoan(Actor a, Map<String, String> args) {
+        long bank = eco.savings.bank().join().orElseThrow(() -> new EconomyException("NO_BANK", "Aucune entreprise « banque » active."));
+        LoanManager.Loan l = eco.loans.get(a, lng(args, "l")).join();
+        ViewBuilder b = vb("loan", "Prêt n°" + l.id(), args);
+        b.h(l.playerName() + " — " + loanStatus(l.status()));
+        b.n("Prêté : " + money(l.principal()) + " · taux " + pct(l.rateBp()) + " · " + l.days() + " jours · à rendre : " + money(l.totalDue()));
+        b.n("Remboursé : " + money(l.repaid()) + " · reste : " + money(l.remaining()) + " · échéance : " + money(l.dailyAmount()) + " par jour");
+        b.m("Risque à l'offre : " + l.riskScore() + " / 100 · échéances manquées : " + l.missedDays() + (l.loss() > 0 ? " · perte : " + money(l.loss()) : "")
+                + " · offert le " + date(l.createdAt()) + (l.acceptedAt() > 0 ? " · accepté le " + date(l.acceptedAt()) : ""));
+        b.h("Mouvements");
+        List<LoanManager.Entry> es = eco.loans.entries(a, l.id()).join();
+        if (es.isEmpty()) b.m("Aucun mouvement.");
+        for (LoanManager.Entry e : es) {
+            String k = switch (e.kind()) {
+                case "DISBURSE" -> "Versé au joueur"; case "PAYMENT" -> "Échéance"; case "EARLY" -> "Anticipé";
+                case "MISSED" -> "Manqué"; case "RECOVERY" -> "Repris"; default -> "Perte";
+            };
+            b.line(date(e.at()) + "  " + k + "  " + money(e.amount()) + "  " + e.note(), e.kind().equals("MISSED") || e.kind().equals("LOSS") ? "r" : "n");
+        }
+        b.button(ViewBuilder.nav("Retour", "loans", "id", Long.toString(bank)));
+        if ("OFFER".equals(l.status())) b.button(ViewBuilder.confirm(b.act("Annuler l'offre", "loan.cancel"), "Retirer cette offre de prêt ?"));
+        return b;
+    }
+
+    private static int days(String raw) {
+        try {
+            int d = Integer.parseInt(raw.trim());
+            if (d < 1 || d > LoanManager.MAX_DAYS) throw new NumberFormatException();
+            return d;
+        } catch (NumberFormatException e) { throw new EconomyException("BAD_DAYS", "Durée invalide (1 à " + LoanManager.MAX_DAYS + " jours)."); }
     }
 
     private static String rateText(int bp) { return pct(bp).replace(" %", "").replace(",00", ""); }
@@ -518,6 +648,7 @@ public final class UiService {
         if ("BAN".equals(c.emblem()) && c.status() == CompanyStatus.ACTIVE) {
             if (can(a, me, Permission.OPEN_ACCOUNTS)) b.button(ViewBuilder.nav("Clients de la banque", "bank_clients", "id", ids));
             if (a.admin() || (me != null && me.role() == CompanyRole.OWNER)) b.button(ViewBuilder.nav("Taux et tarifs", "bank_rates", "id", ids));
+            if (can(a, me, Permission.OPEN_ACCOUNTS) || can(a, me, Permission.MANAGE_FINANCES)) b.button(ViewBuilder.nav("Prêts", "loans", "id", ids));
         }
         return b;
     }
@@ -1831,6 +1962,29 @@ public final class UiService {
             case "bank.premium.open" -> {
                 eco.savings.openPremium(a, uuid(g, "p"), txId(a, g, action + ":" + g.get("p"))).join();
                 yield "Compte Premium ouvert.";
+            }
+            case "loan.eval" -> {
+                if (!arg(g, "f_player").isBlank()) g.put("p", player(a, arg(g, "f_player")).uuid().toString());
+                if (arg(g, "p").isBlank()) throw new EconomyException("BAD_TARGET", "Indiquez le citoyen (nom RP).");
+                g.put("amt", Long.toString(amount(arg(g, "f_amount"))));
+                g.put("days", Integer.toString(days(arg(g, "f_days"))));
+                g.put("_go", "loan_new");
+                yield "Risque évalué.";
+            }
+            case "loan.offer" -> {
+                long id = eco.loans.offer(a, uuid(g, "p"), amount(arg(g, "f_amount")), days(arg(g, "f_days")), pctBp(arg(g, "f_rate"))).join();
+                g.put("_go", "loans");
+                yield "Offre de prêt n°" + id + " envoyée : le joueur doit l'accepter dans sa banque (3 jours).";
+            }
+            case "loan.cancel" -> { eco.loans.cancel(a, lng(g, "l")).join(); g.put("_go", "loans"); yield "Offre retirée."; }
+            case "bank.loan.accept" -> {
+                LoanManager.Loan l = eco.loans.accept(a, lng(g, "l")).join();
+                yield "Prêt accepté : " + money(l.principal()) + " versés sur votre compte. " + money(l.dailyAmount()) + " seront prélevés chaque jour.";
+            }
+            case "bank.loan.refuse" -> { eco.loans.refuse(a, lng(g, "l")).join(); yield "Offre de prêt refusée."; }
+            case "bank.loan.repay" -> {
+                long paid = eco.loans.repayNow(a, lng(g, "l"), txId(a, g, action)).join();
+                yield paid == 0 ? "Remboursement déjà enregistré." : money(paid) + " remboursés à la banque.";
             }
             case "bank.rates.save" -> {
                 eco.savings.setRates(a, pctBp(arg(g, "f_rate")), pctBp(arg(g, "f_fee")), amountOrZero(arg(g, "f_price"))).join();

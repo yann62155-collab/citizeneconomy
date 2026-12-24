@@ -30,6 +30,7 @@ public final class Economy {
     public final ChestManager chests;
     public final SavingsManager savings;
     public final AcademyManager academy;
+    public final LoanManager loans;
     public final EconomyScheduler scheduler;
 
     public Economy(Database db, Consumer<String> log) {
@@ -57,6 +58,8 @@ public final class Economy {
         chests = new ChestManager(db);
         savings = new SavingsManager(db);
         academy = new AcademyManager(db);
+        loans = new LoanManager(db);
         scheduler = new EconomyScheduler(db, tax, payroll, invoices, notifications, savings, System::currentTimeMillis, log);
+        scheduler.loans(loans);
     }
 }
