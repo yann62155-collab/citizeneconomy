@@ -4,7 +4,6 @@ import fr.citizen.economy.ui.ItemCatalog;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.world.item.Items;
-import net.minecraft.world.level.block.Block;
 
 import java.util.ArrayList;
 import java.util.Comparator;
@@ -15,7 +14,8 @@ import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
 
 /**
- * Tous les blocs du serveur (vanilla et mods) qui existent aussi sous forme d'objet, lus dans le registre du jeu.
+ * Tous les objets du serveur (vanilla et mods) : blocs, minerais, lingots, pépites, nourriture, outils…
+ * lus dans le registre des objets du jeu.
  * Le registre est fige apres le chargement : la liste est construite une fois, au premier usage.
  */
 final class BlockCatalog implements ItemCatalog {
@@ -28,9 +28,8 @@ final class BlockCatalog implements ItemCatalog {
             synchronized (this) {
                 if ((l = all) == null) {
                     List<Entry> built = new ArrayList<>();
-                    for (ResourceLocation id : BuiltInRegistries.BLOCK.keySet()) {
-                        Block block = BuiltInRegistries.BLOCK.get(id);
-                        if (block.asItem() == Items.AIR) continue;
+                    for (ResourceLocation id : BuiltInRegistries.ITEM.keySet()) {
+                        if (BuiltInRegistries.ITEM.get(id) == Items.AIR) continue;
                         Entry e = new Entry(id.toString(), ItemCatalog.label(id.toString()));
                         built.add(e);
                         byId.put(e.id(), e);

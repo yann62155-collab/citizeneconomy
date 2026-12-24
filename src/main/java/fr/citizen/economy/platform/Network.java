@@ -55,6 +55,15 @@ public final class Network {
         rt.executor().execute(() -> {
             Actor actor = Admins.actor(player);
             View view;
+            if (action.startsWith("ext.journal")) { // onglet Journal : ecran du mod Citizen Journal
+                Map<String, String> args;
+                try { args = ViewCodec.argsFromJson(argsJson); } catch (IllegalArgumentException bad) { return; }
+                long companyId = -1;
+                try { if (args.containsKey("id")) companyId = Long.parseLong(args.get("id")); } catch (NumberFormatException ignored) { }
+                String err = JournalBridge.open(player, companyId);
+                if (err != null) send(player, rt.ui().errorView(actor, args, err));
+                return;
+            }
             try {
                 Map<String, String> args = ViewCodec.argsFromJson(argsJson);
                 view = rt.ui().handle(actor, action, args);

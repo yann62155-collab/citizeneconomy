@@ -123,7 +123,7 @@ public final class StockManager {
             }
             if (code.isEmpty()) Sql.update(c, "UPDATE products SET sku = ? WHERE id = ?", String.format("P%04d", id), id);
             if (qty > 0) movement(c, companyId, id, qty, "RESTOCK", cost, "Stock initial", null, null, actor, now);
-            Records.audit(c, actor.id(), "PRODUCT_CREATED", "product", id, n + " " + sellPrice + " PO", now);
+            Records.audit(c, actor.id(), "PRODUCT_CREATED", "product", id, n + " " + fr.citizen.economy.service.Monnaie.ecus(sellPrice), now);
             return id;
         });
     }
@@ -145,7 +145,7 @@ public final class StockManager {
             long now = clock.getAsLong();
             Sql.update(c, "UPDATE products SET name=?, price=?, margin_bp=?, buyback=?, min_stock=?, active=?, updated_at=? WHERE id=?",
                     n, sellPrice, marginBp >= 0 ? marginBp : null, buyback, minStock, active, now, productId);
-            Records.audit(c, actor.id(), "PRODUCT_UPDATED", "product", productId, n + " " + sellPrice + " PO, rachat " + buyback + " PO" + (active ? "" : " (désactivé)"), now);
+            Records.audit(c, actor.id(), "PRODUCT_UPDATED", "product", productId, n + " " + fr.citizen.economy.service.Monnaie.ecus(sellPrice) + ", rachat " + fr.citizen.economy.service.Monnaie.ecus(buyback) + "" + (active ? "" : " (désactivé)"), now);
             return null;
         });
     }
@@ -165,7 +165,7 @@ public final class StockManager {
             long newPrice = p.marginBp() >= 0 ? priceFor(newCost, p.marginBp()) : p.price();
             Sql.update(c, "UPDATE products SET stock = stock + ?, cost = ?, price = ?, updated_at = ? WHERE id = ?", qty, newCost, newPrice, now, productId);
             movement(c, p.companyId(), productId, qty, "RESTOCK", cost, Validation.optional(note, 80, "Note"), null, null, actor, now);
-            Records.audit(c, actor.id(), "STOCK_RESTOCK", "product", productId, qty + " × " + p.name() + " à " + cost + " PO", now);
+            Records.audit(c, actor.id(), "STOCK_RESTOCK", "product", productId, qty + " × " + p.name() + " à " + fr.citizen.economy.service.Monnaie.ecus(cost), now);
             return null;
         });
     }

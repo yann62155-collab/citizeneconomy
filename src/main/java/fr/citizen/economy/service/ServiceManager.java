@@ -13,8 +13,8 @@ import java.util.function.LongSupplier;
 import java.util.regex.Pattern;
 
 /**
- * Demandes de service : une entreprise demande une quantite d'un bloc contre une recompense.
- * Un joueur accepte la demande, apporte les blocs au patron ; le patron valide et le joueur recoit un virement
+ * Demandes de service : une entreprise demande une quantite d'un objet contre une recompense.
+ * Un joueur accepte la demande, apporte les objets au patron ; le patron valide et le joueur recoit un virement
  * du compte de l'entreprise. Le patron confirme la remise lui-meme : le mod ne controle pas l'inventaire.
  * Cycle : OPEN -> ACCEPTED -> PAID, ou CANCELLED (annulee par l'entreprise).
  */
@@ -89,7 +89,7 @@ public final class ServiceManager {
         return db.write(c -> {
             PermissionManager.authorize(c, actor, companyId, Permission.MANAGE_FINANCES, true);
             String id = blockId == null ? "" : blockId.trim();
-            if (!BLOCK_ID.matcher(id).matches()) throw new EconomyException("BAD_BLOCK", "Bloc invalide.");
+            if (!BLOCK_ID.matcher(id).matches()) throw new EconomyException("BAD_BLOCK", "Objet invalide.");
             String label = Validation.text(blockLabel, 1, 60, "Nom du bloc");
             if (qty < 1 || qty > MAX_QTY) throw new EconomyException("BAD_QTY", "Quantité invalide (1 à " + MAX_QTY + ").");
             if (reward < 1 || reward > Validation.MAX_AMOUNT) throw new EconomyException("BAD_AMOUNT", "Récompense invalide.");
@@ -100,12 +100,12 @@ public final class ServiceManager {
             long promised = Sql.scalar(c, "SELECT COALESCE(SUM(reward),0) FROM service_requests WHERE company_id = ? AND status IN ('OPEN','ACCEPTED')", companyId);
             long balance = Sql.scalar(c, "SELECT balance FROM business_accounts WHERE company_id = ?", companyId);
             if (promised + reward > balance)
-                throw new EconomyException("INSUFFICIENT_FUNDS", "La caisse de l'entreprise (" + balance + " PO) ne couvre pas toutes les récompenses promises ("
-                        + (promised + reward) + " PO avec cette demande).");
+                throw new EconomyException("INSUFFICIENT_FUNDS", "La caisse de l'entreprise (" + fr.citizen.economy.service.Monnaie.ecus(balance) + ") ne couvre pas toutes les récompenses promises ("
+                        + fr.citizen.economy.service.Monnaie.ecus((promised + reward)) + " avec cette demande).");
             long now = clock.getAsLong();
             long rid = Sql.insert(c, "INSERT INTO service_requests(company_id,block_id,block_label,qty,reward,note,status,created_by,created_at) VALUES (?,?,?,?,?,?,'OPEN',?,?)",
                     companyId, id, label, qty, reward, n, actor.id(), now);
-            Records.audit(c, actor.id(), "SERVICE_CREATED", "service", rid, qty + " × " + label + " contre " + reward + " PO", now);
+            Records.audit(c, actor.id(), "SERVICE_CREATED", "service", rid, qty + " × " + label + " contre " + fr.citizen.economy.service.Monnaie.ecus(reward), now);
             return rid;
         });
     }
@@ -125,7 +125,7 @@ public final class ServiceManager {
                 throw new EconomyException("SERVICE_TAKEN", "Cette demande vient d'être prise par quelqu'un d'autre.");
             Records.audit(c, actor.id(), "SERVICE_ACCEPTED", "service", id, r.qty() + " × " + r.blockLabel(), now);
             notifyBosses(c, r, "SERVICE", PlayerManager.displayName(c, actor.id()) + " a accepté la demande de service n°" + id + " (" + r.qty() + " × " + r.blockLabel()
-                    + ") : il vous apportera les blocs, validez-la ensuite.", now);
+                    + ") : il vous apportera les objets, validez-la ensuite.", now);
             return load(c, id);
         });
     }
@@ -146,7 +146,7 @@ public final class ServiceManager {
 
     // ------------------------------------------------------------------ cote patron
 
-    /** Le patron a recu les blocs : virement de l'entreprise vers le joueur. Tout ou rien (si le paiement echoue, la demande reste acceptee). */
+    /** Le patron a recu les objets : virement de l'entreprise vers le joueur. Tout ou rien (si le paiement echoue, la demande reste acceptee). */
     public CompletableFuture<TxResult> validate(Actor actor, long id) {
         return db.write(c -> {
             Request r = load(c, id);
@@ -158,9 +158,9 @@ public final class ServiceManager {
                     TxType.TRANSFER, r.reward(), AccountRef.business(r.companyId()), AccountRef.personal(r.worker()),
                     "Service n°" + id + " : " + r.qty() + " × " + r.blockLabel(), actor.id()));
             Sql.update(c, "UPDATE service_requests SET status = 'PAID', closed_at = ?, paid_tx_id = ? WHERE id = ?", now, tx.id(), id);
-            Records.audit(c, actor.id(), "SERVICE_PAID", "service", id, r.reward() + " PO", now);
+            Records.audit(c, actor.id(), "SERVICE_PAID", "service", id, fr.citizen.economy.service.Monnaie.ecus(r.reward()), now);
             Records.notify(c, r.worker(), "SERVICE", "« " + r.companyName() + " » a validé votre service n°" + id + " (" + r.qty() + " × " + r.blockLabel() + ") : "
-                    + r.reward() + " PO versés sur votre compte.", now);
+                    + fr.citizen.economy.service.Monnaie.ecus(r.reward()) + " versés sur votre compte.", now);
             return tx;
         });
     }

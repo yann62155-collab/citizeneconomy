@@ -20,7 +20,7 @@ import java.util.function.LongSupplier;
  * metier qui revalident permissions, soldes et montants. Appeler depuis un thread de travail (appels bloquants).
  */
 public final class UiService {
-    private static final Set<String> KEEP = Set.of("id", "p", "a", "i", "d", "r", "mode", "role", "pr", "s", "per", "rc", "c", "dir", "blk");
+    private static final Set<String> KEEP = Set.of("id", "p", "a", "i", "d", "r", "mode", "role", "pr", "s", "per", "rc", "c", "dir", "blk", "art", "idx");
     private static final long DAY = 86_400_000L;
     private static final int LIST = 25;
 
@@ -55,6 +55,8 @@ public final class UiService {
             rateLimit(a);
             if (action.equals("open")) return render(a, args.getOrDefault("to", "main"), args, null, "info");
             String msg = perform(a, action, args);
+            String go = args.remove("_go"); // ecran suivant choisi par l'action (ex. article cree : editeur)
+            if (go != null) target = go;
             return render(a, action.equals("svc.create") ? "svc_company" : target, args, msg, "ok"); // demande publiee : retour a la liste de l'entreprise
         } catch (Throwable t) {
             Throwable u = EconomyException.unwrap(t);
@@ -65,6 +67,13 @@ public final class UiService {
             try { return render(a, back, args, text, "err"); }
             catch (Throwable t2) { return render(a, "main", Map.of(), text, "err"); }
         }
+    }
+
+    /** Ecran d'ou vient l'action, avec un message d'erreur (actions traitees hors de ce service, ex. ouverture du journal). */
+    public View errorView(Actor a, Map<String, String> args, String text) {
+        String back = args.getOrDefault("_v", "main");
+        try { return render(a, back, args, text, "err"); }
+        catch (Throwable t) { return render(a, "main", Map.of(), text, "err"); }
     }
 
     private void rateLimit(Actor a) {
@@ -113,6 +122,10 @@ public final class UiService {
             case "acct_journal" -> vAcctJournal(a, args);
             case "acct_manual" -> vAcctManual(a, args);
             case "academy" -> vAcademies(a, args);
+            case "jou" -> vJournal(a, args);
+            case "jou_art" -> vJournalArticle(a, args);
+            case "jou_edit" -> vJournalEdit(a, args);
+            case "jou_block" -> vJournalBlock(a, args);
             case "acad" -> vAcademy(a, args);
             case "acad_log" -> vAcademyLog(a, args);
             case "census" -> vCensus(a, args);
@@ -157,7 +170,7 @@ public final class UiService {
             if (i > 0 && (s.length() - i) % 3 == 0) b.append(' ');
             b.append(s.charAt(i));
         }
-        return (v < 0 ? "-" : "") + b + " PO";
+        return (v < 0 ? "-" : "") + b + (Math.abs(v) <= 1 ? " écu" : " écus");
     }
 
     private static String clip(String s, int max) { return s == null ? "" : (s.length() <= max ? s : s.substring(0, Math.max(0, max - 1)) + "…"); }
@@ -225,7 +238,7 @@ public final class UiService {
 
     /** Montant entier strictement positif (espaces tolérés). */
     static long amount(String s) {
-        String t = s == null ? "" : s.replaceAll("[\\s\\u00a0\\u202f]", "").replace("PO", "").replace("po", "");
+        String t = s == null ? "" : s.replaceAll("[\\s\\u00a0\\u202f]", "").replace("écus", "").replace("écu", "").replace("PO", "").replace("po", "");
         if (!t.matches("\\d{1,13}")) throw new EconomyException("BAD_AMOUNT", "Montant invalide (nombre entier positif attendu).");
         long v = Long.parseLong(t);
         if (v <= 0) throw new EconomyException("BAD_AMOUNT", "Le montant doit être supérieur à 0.");
@@ -345,11 +358,12 @@ public final class UiService {
         b.g("Solde personnel : " + money(bal));
         if (unread > 0) b.r("Notifications non lues : " + unread); else b.m("Aucune nouvelle notification.");
         b.blank();
-        b.m("Pièces : bronze 1 · argent 10 · or 100 · platine 1 000 PO");
+        b.m("Pièces : bronze 1 · argent 10 · or 100 · platine 1 000 écus");
         b.button(ViewBuilder.nav("Banque", "bank")).button(ViewBuilder.nav("Mes entreprises", "companies"))
                 .button(ViewBuilder.nav("Annonces", "board")).button(ViewBuilder.nav("Services demandés", "svc_board")).button(ViewBuilder.nav("Mes factures", "invoices"))
                 .button(ViewBuilder.nav("Mes impôts", "tax")).button(ViewBuilder.nav("Notifications", "notifs"))
-                .button(ViewBuilder.nav("Créer une entreprise", "create")).button(ViewBuilder.nav("Ma fiche de citoyen", "census"));
+                .button(ViewBuilder.nav("Créer une entreprise", "create")).button(ViewBuilder.nav("Ma fiche de citoyen", "census"))
+                .button(b.act("Journal du royaume", "ext.journal"));
         if (eco.census.canCensus(a).join()) b.button(ViewBuilder.nav("Recensement des citoyens", "adm_census"));
         if (!eco.academy.academiesOf(a).join().isEmpty()) b.button(ViewBuilder.nav("Académie", "academy"));
         if (a.admin()) b.button(ViewBuilder.nav("Administration", "admin")).button(ViewBuilder.nav("Trésorerie royale", "treasury"));
@@ -365,6 +379,11 @@ public final class UiService {
 
     private ViewBuilder vBank(Actor a, Map<String, String> args) {
         ViewBuilder b = vb("bank", "Banque personnelle", args);
+        if (a.isCouncil()) {
+            b.r("Le Conseil royal n'a pas de compte personnel : utilisez la Trésorerie royale.");
+            b.button(ViewBuilder.nav("Retour", "main")).button(ViewBuilder.nav("Trésorerie royale", "treasury"));
+            return b;
+        }
         b.g("Solde : " + money(eco.bank.personalBalance(a).join()));
         boolean premium = eco.savings.premium(a.id()).join();
         b.m(premium ? "Compte Premium : aucune limite d'argent." : "Compte basique (gratuit) : plafond de " + money(SavingsManager.BASIC_LIMIT) + ". Le Premium se demande à la banque.");
@@ -378,7 +397,7 @@ public final class UiService {
         }
         b.h("Dernières opérations");
         historyLines(b, eco.bank.personalHistory(a, 12, 0).join());
-        b.field("f_amount", "Montant (PO)", "", 14).field("f_target", "Destinataire (" + (hibou.available() ? "nom RP ou n° de hibou" : "nom RP") + ")", "", 32).field("f_desc", "Description", "", 80);
+        b.field("f_amount", "Montant (écus)", "", 14).field("f_target", "Destinataire (" + (hibou.available() ? "nom RP ou n° de hibou" : "nom RP") + ")", "", 32).field("f_desc", "Description", "", 80);
         b.button(ViewBuilder.nav("Retour", "main")).button(b.act("Déposer", "bank.deposit")).button(b.act("Retirer", "bank.withdraw")).button(b.act("Virer", "bank.transfer"));
         if (lv.isPresent()) b.button(b.act("Verser sur le Livret", "bank.sav.deposit")).button(b.act("Retirer du Livret", "bank.sav.withdraw"));
         return b;
@@ -422,7 +441,7 @@ public final class UiService {
         b.m("Prix du Premium : payé par le joueur à la banque à l'ouverture.");
         b.field("f_rate", "Taux d'épargne du Livret A, % par jour", rateText(r.rateBp()), 7)
                 .field("f_fee", "Prélèvement de la banque, % du rendement", rateText(r.feeBp()), 7)
-                .field("f_price", "Prix du compte Premium (PO)", Long.toString(r.premiumPrice()), 12);
+                .field("f_price", "Prix du compte Premium (écus)", Long.toString(r.premiumPrice()), 12);
         b.button(ViewBuilder.nav("Retour", "company", "id", Long.toString(bank))).button(b.act("Enregistrer", "bank.rates.save"));
         if (a.admin()) {
             b.field("f_max", "Administrateur : plafond du taux, % par jour", rateText(r.maxRateBp()), 7);
@@ -459,6 +478,10 @@ public final class UiService {
         for (Company c : list) b.line(c.name() + "  (" + c.matricule() + ")  [" + statusFr(c.status().name()) + "]  " + c.sector(), c.status() == CompanyStatus.ACTIVE ? "n" : "r",
                 ViewBuilder.nav("Ouvrir", "company", "id", Long.toString(c.id())));
         b.button(ViewBuilder.nav("Retour", "main")).button(ViewBuilder.nav("Créer une entreprise", "create"));
+        if (!a.isCouncil()) {
+            b.button(ViewBuilder.nav("Ma banque", "bank"));
+            if (!eco.academy.academiesOf(a).join().isEmpty()) b.button(ViewBuilder.nav("Académie", "academy"));
+        }
         if (a.isCouncil()) b.button(ViewBuilder.nav("Administration", "admin")).button(ViewBuilder.nav("Trésorerie royale", "treasury"));
         return b;
     }
@@ -489,6 +512,8 @@ public final class UiService {
         if (can(a, me, Permission.VIEW_ACCOUNTING)) b.button(ViewBuilder.nav("Comptabilité", "acct", "id", ids));
         if (me != null || a.admin()) b.button(ViewBuilder.nav("Services", "svc_company", "id", ids));
         if (can(a, me, Permission.MANAGE_STOCK)) b.button(ViewBuilder.nav("Rachat de minerais", "buyback", "id", ids));
+        if ("JOU".equals(c.emblem()) && c.status() == CompanyStatus.ACTIVE && (me != null || a.admin()))
+            b.button(b.act("Rédaction du journal", "ext.journal", "id", ids)).button(ViewBuilder.nav("Articles du journal", "jou", "id", ids));
         if (AcademyManager.isAcademy(c) && (me != null || a.admin())) b.button(ViewBuilder.nav("Académie", "acad", "id", ids));
         if ("BAN".equals(c.emblem()) && c.status() == CompanyStatus.ACTIVE) {
             if (can(a, me, Permission.OPEN_ACCOUNTS)) b.button(ViewBuilder.nav("Clients de la banque", "bank_clients", "id", ids));
@@ -525,7 +550,7 @@ public final class UiService {
             }
         }
         if (manage) b.field("f_player", "Citoyen à recruter (" + (hibou.available() ? "nom RP ou n° de hibou" : "nom RP") + ")", "", 32);
-        if (manage || can(a, me, Permission.MANAGE_SALARIES)) b.field("f_salary", "Salaire (PO par période)", "", 14);
+        if (manage || can(a, me, Permission.MANAGE_SALARIES)) b.field("f_salary", "Salaire (écus par période)", "", 14);
         if (manage) b.field("f_grade", "Grade", "", 32);
         b.button(ViewBuilder.nav("Retour", a.admin() && me == null ? "adm_companies" : "company", "id", Long.toString(cid)));
         if (manage) b.button(b.act("Recruter", "emp.hire"));
@@ -574,7 +599,7 @@ public final class UiService {
         b.g("Solde : " + money(eco.bank.businessBalance(a, cid).join()));
         b.h("Historique financier");
         historyLines(b, eco.bank.businessHistory(a, cid, 12, 0).join());
-        b.field("f_amount", "Montant (PO)", "", 14);
+        b.field("f_amount", "Montant (écus)", "", 14);
         if (can(a, me, Permission.MANAGE_FINANCES)) b.field("f_target", "Payer à : " + (hibou.available() ? "nom RP ou n° de hibou" : "nom RP") + " ou @Entreprise / @matricule", "", 32).field("f_desc", "Description", "", 80);
         b.button(ViewBuilder.nav("Retour", "company", "id", Long.toString(cid))).button(b.act("Apport (mon compte → caisse)", "cbank.deposit"));
         if (can(a, me, Permission.MANAGE_FINANCES)) b.button(b.act("Retrait (caisse → mon compte)", "cbank.withdraw")).button(b.act("Payer", "cbank.pay"));
@@ -725,7 +750,7 @@ public final class UiService {
         }
         boolean issue = me != null && can(a, me, Permission.ISSUE_INVOICES);
         if (issue) b.field("f_target", hibou.available() ? "Destinataire : n° de hibou ou nom RP (joueur), nom / matricule (entreprise)" : "Destinataire : nom RP (joueur), nom ou matricule (entreprise)", "", 32).field("f_desc", "Description", "", 120)
-                .field("f_amount", "Montant (PO)", "", 14).field("f_due", "Échéance en jours (facultatif)", "", 3);
+                .field("f_amount", "Montant (écus)", "", 14).field("f_due", "Échéance en jours (facultatif)", "", 3);
         b.button(ViewBuilder.nav("Retour", "company", "id", Long.toString(cid)));
         if (issue) b.button(b.act(hibou.available() ? "Facturer un joueur (n° hibou)" : "Facturer un joueur", "inv.create", "kind", "player")).button(b.act("Facturer une entreprise", "inv.create", "kind", "company"));
         return b;
@@ -785,12 +810,19 @@ public final class UiService {
         b.n("Âge : " + (e == null || e.age() <= 0 ? "à remplir" : e.age() + " ans"));
         b.n("Profession : " + prof);
         b.blank();
-        if (e != null && e.validated()) b.g("Recensement validé. Ces informations remplacent votre pseudo dans la liste des joueurs (Tab).");
-        else if (e == null) b.r("Vous n'êtes pas encore recensé.");
-        else b.r("Votre recensement n'est pas encore validé.");
-        b.m("Le recensement est réalisé par les employés de la couronne : présentez-vous à l'un d'eux.");
-        b.m("Une erreur sur votre fiche ? Signalez-la à un employé de la couronne ou à l'administration.");
+        boolean done = e != null && e.validated();
+        if (done) {
+            b.g("Recensement validé. Ces informations remplacent votre pseudo dans la liste des joueurs (Tab).");
+            b.m("Une erreur sur votre fiche ? Adressez-vous au Conseil du royaume.");
+        } else {
+            if (e == null) b.r("Vous n'êtes pas encore recensé : remplissez votre demande, le Conseil du royaume la validera.");
+            else b.m("Demande envoyée : elle attend la validation du Conseil du royaume. Vous pouvez encore la corriger.");
+            b.field("f_first", "Prénom", e == null ? "" : e.firstName(), CensusManager.MAX_NAME)
+                    .field("f_last", "Nom de famille", e == null ? "" : e.lastName(), CensusManager.MAX_NAME)
+                    .field("f_age", "Âge", e == null || e.age() <= 0 ? "" : Integer.toString(e.age()), 3);
+        }
         b.button(ViewBuilder.nav("Retour", "main"));
+        if (!done) b.button(b.act(e == null ? "Envoyer ma demande" : "Mettre à jour ma demande", "census.request"));
         if (eco.census.canCensus(a).join()) b.button(ViewBuilder.nav("Recensement des citoyens", "adm_census"));
         return b;
     }
@@ -800,7 +832,8 @@ public final class UiService {
         List<CensusManager.Row> rows = eco.census.list(a, 150).join();
         long done = rows.stream().filter(r -> r.entry() != null && r.entry().validated()).count();
         long open = rows.stream().filter(r -> r.entry() != null && !r.entry().validated()).count();
-        b.g("Recensés (validés) : " + done + " · en cours : " + open + " · non recensés : " + (rows.size() - done - open));
+        b.g("Recensés (validés) : " + done + " · demandes en attente : " + open + " · non recensés : " + (rows.size() - done - open));
+        if (open > 0) b.m("Les demandes en attente sont en haut de la liste : ouvrez la fiche pour la valider ou la refuser.");
         if (rows.isEmpty()) b.m("Aucun joueur connu.");
         for (CensusManager.Row r : rows) {
             CensusManager.Entry e = r.entry();
@@ -808,7 +841,7 @@ public final class UiService {
             if (e == null) { b.m(r.playerName() + " — non recensé", open1); continue; }
             String txt = r.playerName() + " → " + (e.firstName() + " " + e.lastName()).trim() + ", " + (e.age() > 0 ? e.age() + " ans" : "âge ?")
                     + (e.profession().isEmpty() ? "" : ", " + e.profession());
-            b.line(txt + (e.validated() ? "" : "  (non validé)"), e.validated() ? "n" : "r", open1);
+            b.line(txt + (e.validated() ? "" : "  (demande en attente)"), e.validated() ? "n" : "r", open1);
         }
         b.button(ViewBuilder.nav("Retour", a.admin() ? "admin" : "main"));
         return b;
@@ -825,17 +858,21 @@ public final class UiService {
         else {
             b.n("Prénom : " + e.firstName() + " · Nom : " + e.lastName() + " · Âge : " + (e.age() > 0 ? e.age() + " ans" : "?"));
             b.n("Profession affichée : " + (e.profession().isEmpty() ? auto + " (automatique)" : e.profession() + " (fixée)"));
-            if (e.validated()) b.g("Fiche validée (" + date(e.updatedAt()) + ")."); else b.r("Fiche non validée.");
+            if (e.validated()) b.g("Fiche validée (" + date(e.updatedAt()) + ")."); else b.r("Demande en attente de validation (" + date(e.updatedAt()) + ").");
         }
         b.m("Profession automatique (entreprise) : " + auto + ". Laissez le champ Profession vide pour la garder.");
         b.field("f_first", "Prénom", e == null ? "" : e.firstName(), CensusManager.MAX_NAME)
                 .field("f_last", "Nom de famille", e == null ? "" : e.lastName(), CensusManager.MAX_NAME)
                 .field("f_age", "Âge", e == null || e.age() <= 0 ? "" : Integer.toString(e.age()), 3)
                 .field("f_prof", "Profession (vide = automatique)", e == null ? "" : e.profession(), CensusManager.MAX_PROFESSION);
+        if (e != null && !e.validated()) b.field("f_motif", "Motif en cas de refus (facultatif)", "", 120);
         b.button(ViewBuilder.nav("Retour", "adm_census")).button(b.act("Enregistrer", "adm.census.save"));
         if (e != null) {
             if (e.validated()) b.button(b.act("Rouvrir au joueur", "adm.census.unlock"));
-            else if (e.complete()) b.button(b.act("Valider", "adm.census.validate"));
+            else {
+                if (e.complete()) b.button(b.act("Valider", "adm.census.validate"));
+                b.button(ViewBuilder.confirm(b.act("Refuser", "adm.census.reject"), "Refuser la demande de recensement de " + pname + " ?"));
+            }
             b.button(ViewBuilder.confirm(b.act("Effacer", "adm.census.delete"), "Effacer le recensement de " + pname + " ?"));
         }
         return b;
@@ -906,7 +943,7 @@ public final class UiService {
         b.g("Total : entrées " + money(in) + " · sorties " + money(out));
         b.h("Historique");
         historyLines(b, eco.treasury.history(a, 10, 0).join());
-        b.field("f_amount", "Montant (PO)", "", 14).field("f_target", "Bénéficiaire : " + (hibou.available() ? "nom RP ou n° de hibou" : "nom RP") + " ou @Entreprise / @matricule", "", 32).field("f_reason", "Motif (obligatoire)", "", 120);
+        b.field("f_amount", "Montant (écus)", "", 14).field("f_target", "Bénéficiaire : " + (hibou.available() ? "nom RP ou n° de hibou" : "nom RP") + " ou @Entreprise / @matricule", "", 32).field("f_reason", "Motif (obligatoire)", "", 120);
         b.button(ViewBuilder.nav("Retour", "admin")).button(ViewBuilder.confirm(b.act("Verser au bénéficiaire", "adm.spend", "to", "target"), "Effectuer cette dépense royale ?"))
                 .button(ViewBuilder.confirm(b.act("Retirer en espèces", "adm.spend", "to", "cash"), "Retirer ces fonds en pièces ?")).button(b.act("Revenu en espèces", "adm.revenue"));
         return b;
@@ -967,7 +1004,7 @@ public final class UiService {
                     ViewBuilder.confirm(b.act("Renvoyer", "adm.staff.fire", "p", pid), "Renvoyer " + s.name() + " de la couronne ?"));
         }
         b.field("f_player", "Citoyen (nom RP ou n° de hibou)", "", 32).field("f_title", "Titre (ex. Greffier, Scribe)", "", RoyalStaffManager.MAX_TITLE)
-                .field("f_salary", "Salaire (PO par période)", "", 14);
+                .field("f_salary", "Salaire (écus par période)", "", 14);
         b.button(ViewBuilder.nav("Retour", "admin")).button(b.act("Recruter", "adm.staff.hire"));
         return b;
     }
@@ -1255,9 +1292,9 @@ public final class UiService {
         }
         if (can(a, me, Permission.MANAGE_STOCK)) {
             b.h("Nouveau produit");
-            b.field("f_sku", "Référence (facultatif)", "", 16).field("f_name", "Nom", "", 40).field("f_price", "Prix de vente (PO)", "", 12)
-                    .field("f_cost", "Coût d'achat unitaire (PO)", "", 12).field("f_margin", "Marge en % sur le coût (vide = prix fixe saisi ci-dessus)", "", 7)
-                    .field("f_buy", "Prix de rachat aux joueurs, PO par unité (0 = pas de rachat)", "", 12).field("f_qty", "Quantité en stock", "", 7).field("f_min", "Seuil d'alerte", "", 7);
+            b.field("f_sku", "Référence (facultatif)", "", 16).field("f_name", "Nom", "", 40).field("f_price", "Prix de vente (écus)", "", 12)
+                    .field("f_cost", "Coût d'achat unitaire (écus)", "", 12).field("f_margin", "Marge en % sur le coût (vide = prix fixe saisi ci-dessus)", "", 7)
+                    .field("f_buy", "Prix de rachat aux joueurs, écus par unité (0 = pas de rachat)", "", 12).field("f_qty", "Quantité en stock", "", 7).field("f_min", "Seuil d'alerte", "", 7);
             b.button(b.act("Créer le produit", "stock.create"));
         }
         b.button(ViewBuilder.nav("Retour", "company", "id", Long.toString(cid))).button(ViewBuilder.nav("Caisse", "pos", "id", Long.toString(cid)))
@@ -1350,7 +1387,7 @@ public final class UiService {
         }
     }
 
-    // ================================================================== services (demandes de blocs contre recompense)
+    // ================================================================== services (demandes d'objets contre recompense)
 
     private static final int SERVICE_PAGE = 12;
 
@@ -1369,7 +1406,7 @@ public final class UiService {
         for (ServiceManager.Request r : mine) {
             if (!r.status().equals("ACCEPTED")) continue;
             if (!any) { b.h("Vos services en cours"); any = true; }
-            b.line(r.companyName() + " — " + serviceLine(r) + " — apportez les blocs au patron, il validera et vous serez payé.", "g",
+            b.line(r.companyName() + " — " + serviceLine(r) + " — apportez les objets au patron, il validera et vous serez payé.", "g",
                     ViewBuilder.confirm(b.act("Abandonner", "svc.release", "sv", Long.toString(r.id())), "Abandonner ce service ? La demande redeviendra ouverte."));
         }
         boolean paid = false;
@@ -1387,7 +1424,7 @@ public final class UiService {
             b.line(r.companyName() + " — " + serviceLine(r), "n", ViewBuilder.confirm(b.act("Accepter", "svc.accept", "sv", Long.toString(r.id()), "q", q, "pg", Integer.toString(pg)),
                     "Accepter ? Vous apporterez " + r.qty() + " × " + r.blockLabel() + " au patron de « " + r.companyName() + " » : après sa validation, vous recevrez " + money(r.reward()) + "."));
         }
-        b.m("Acceptez une demande, apportez les blocs au patron de l'entreprise : une fois qu'il valide, l'entreprise vous verse la récompense.");
+        b.m("Acceptez une demande, apportez les objets au patron de l'entreprise : une fois qu'il valide, l'entreprise vous verse la récompense.");
         b.field("f_q", "Filtrer (bloc ou entreprise)", q, 32);
         b.button(ViewBuilder.nav("Retour", "main")).button(b.act("Filtrer", "svc.search"));
         if (pg > 0) b.button(b.act("Précédent", "svc.search", "q", q, "pg", Integer.toString(pg - 1)));
@@ -1395,7 +1432,7 @@ public final class UiService {
         return b;
     }
 
-    /** Demandes de l'entreprise : le patron valide la remise des blocs (virement) ou annule. */
+    /** Demandes de l'entreprise : le patron valide la remise des objets (virement) ou annule. */
     private ViewBuilder vServiceCompany(Actor a, Map<String, String> args) {
         long cid = lng(args, "id");
         Company c = eco.companies.get(a, cid).join();
@@ -1403,7 +1440,7 @@ public final class UiService {
         boolean manage = can(a, me, Permission.MANAGE_FINANCES);
         ViewBuilder b = vb("svc_company", "Services — " + c.name(), args);
         List<ServiceManager.Request> list = eco.services.forCompany(a, cid).join();
-        b.m("Demandez des blocs aux joueurs : un joueur accepte, vous apporte les blocs, vous validez, et la caisse de l'entreprise lui verse la récompense.");
+        b.m("Demandez des objets aux joueurs (blocs, minerais, lingots…) : un joueur accepte, vous les apporte, vous validez, et la caisse de l'entreprise lui verse la récompense.");
         if (list.isEmpty()) b.m("Aucune demande de service.");
         for (ServiceManager.Request r : list) {
             String who = r.workerName() == null ? "" : " · pris par " + r.workerName();
@@ -1422,7 +1459,7 @@ public final class UiService {
         return b;
     }
 
-    /** Nouvelle demande : on cherche un bloc du serveur, puis on indique quantite et recompense. */
+    /** Nouvelle demande : on cherche un objet du serveur, puis on indique quantite et recompense. */
     private ViewBuilder vServiceNew(Actor a, Map<String, String> args) {
         long cid = lng(args, "id");
         Company c = eco.companies.get(a, cid).join();
@@ -1434,28 +1471,28 @@ public final class UiService {
             return b;
         }
         if (!catalog.available()) {
-            b.r("La liste des blocs du serveur n'est pas disponible pour le moment.");
+            b.r("La liste des objets du serveur n'est pas disponible pour le moment.");
             b.button(ViewBuilder.nav("Retour", "svc_company", "id", Long.toString(cid)));
             return b;
         }
         b.g("Caisse de l'entreprise : " + money(eco.bank.businessBalance(a, cid).join()) + " (elle doit couvrir toutes les récompenses promises).");
         Optional<ItemCatalog.Entry> chosen = catalog.get(arg(args, "blk"));
         if (chosen.isPresent()) {
-            b.g("Bloc demandé : " + chosen.get().label() + "  [" + chosen.get().id() + "]");
-            b.field("f_qty", "Quantité demandée", "", 7).field("f_reward", "Récompense versée au joueur (PO)", "", 12).field("f_note", "Précision (facultatif)", "", ServiceManager.MAX_NOTE);
+            b.g("Objet demandé : " + chosen.get().label() + "  [" + chosen.get().id() + "]");
+            b.field("f_qty", "Quantité demandée", "", 7).field("f_reward", "Récompense versée au joueur (écus)", "", 12).field("f_note", "Précision (facultatif)", "", ServiceManager.MAX_NOTE);
             b.button(b.act("Publier la demande", "svc.create")).button(b.act("Changer de bloc", "svc.pick", "blk", ""));
         } else {
             String q = args.containsKey("q") ? arg(args, "q") : arg(args, "f_q");
             int pg = 0;
             try { pg = Math.max(0, Integer.parseInt(arg(args, "pg"))); } catch (NumberFormatException ignored) { }
             List<ItemCatalog.Entry> found = catalog.search(q, SERVICE_PAGE + 1, pg * SERVICE_PAGE);
-            b.m("Cherchez un bloc par son nom (en anglais, ex : oak log, iron, stone) puis choisissez-le.");
-            if (found.isEmpty()) b.m("Aucun bloc trouvé.");
+            b.m("Cherchez un objet par son nom (en anglais, ex : oak log, iron ingot, raw gold, coal) puis choisissez-le.");
+            if (found.isEmpty()) b.m("Aucun objet trouvé.");
             for (int i = 0; i < Math.min(SERVICE_PAGE, found.size()); i++) {
                 ItemCatalog.Entry e = found.get(i);
                 b.line(e.label() + "  [" + e.id() + "]", "n", b.act("Choisir", "svc.pick", "blk", e.id()));
             }
-            b.field("f_q", "Chercher un bloc", q, 32);
+            b.field("f_q", "Chercher un objet", q, 32);
             b.button(b.act("Chercher", "svc.search"));
             if (pg > 0) b.button(b.act("Précédent", "svc.search", "q", q, "pg", Integer.toString(pg - 1)));
             if (found.size() > SERVICE_PAGE) b.button(b.act("Suivant", "svc.search", "q", q, "pg", Integer.toString(pg + 1)));
@@ -1468,7 +1505,7 @@ public final class UiService {
         switch (action) {
             case "svc.search", "svc.pick" -> { return ""; }
             case "svc.create" -> {
-                ItemCatalog.Entry e = catalog.get(arg(g, "blk")).orElseThrow(() -> new EconomyException("BAD_ARG", "Choisissez d'abord un bloc."));
+                ItemCatalog.Entry e = catalog.get(arg(g, "blk")).orElseThrow(() -> new EconomyException("BAD_ARG", "Choisissez d'abord un objet."));
                 eco.services.create(a, lng(g, "id"), e.id(), e.label(), qty(arg(g, "f_qty"), "Quantité", false), amount(arg(g, "f_reward")), arg(g, "f_note")).join();
                 return "Demande publiée : les joueurs la voient dans « Services demandés ».";
             }
@@ -1505,8 +1542,8 @@ public final class UiService {
         for (StockManager.Movement m : mv)
             b.m(date(m.createdAt()) + " " + moveFr(m.reason()) + " " + (m.delta() > 0 ? "+" : "") + m.delta() + (m.actor().isEmpty() ? "" : " · " + m.actor()) + (m.note().isEmpty() ? "" : " · " + clip(m.note(), 30)));
         if (can(a, me, Permission.MANAGE_STOCK)) {
-            b.field("f_name", "Nom", p.name(), 40).field("f_price", "Prix de vente fixe (PO), ignoré si une marge est indiquée", Long.toString(p.price()), 12)
-                    .field("f_margin", "Marge en % sur le coût (vide = prix fixe)", marginText(p.marginBp()), 7).field("f_buy", "Prix de rachat aux joueurs, PO par unité (0 = pas de rachat)", Long.toString(p.buyback()), 12)
+            b.field("f_name", "Nom", p.name(), 40).field("f_price", "Prix de vente fixe (écus), ignoré si une marge est indiquée", Long.toString(p.price()), 12)
+                    .field("f_margin", "Marge en % sur le coût (vide = prix fixe)", marginText(p.marginBp()), 7).field("f_buy", "Prix de rachat aux joueurs, écus par unité (0 = pas de rachat)", Long.toString(p.buyback()), 12)
                     .field("f_min", "Seuil d'alerte", Long.toString(p.minStock()), 7)
                     .field("f_qty", "Quantité (réappro, perte, ou nouvel inventaire)", "", 7).field("f_cost", "Coût d'achat unitaire du réappro (vide = coût actuel)", "", 12).field("f_note", "Note", "", 60);
             b.button(b.act("Enregistrer la fiche", "stock.update")).button(b.act("Réapprovisionner", "stock.restock"))
@@ -1544,7 +1581,7 @@ public final class UiService {
         if (chosen != null) {
             b.h("Article choisi : " + chosen.name());
             if (can(a, me, Permission.MANAGE_STOCK)) {
-                b.field("f_buy", "Tarif de rachat, PO par unité (0 = arrêter le rachat)", Long.toString(chosen.buyback()), 12);
+                b.field("f_buy", "Tarif de rachat, écus par unité (0 = arrêter le rachat)", Long.toString(chosen.buyback()), 12);
                 b.field("f_seller", hibou.available() ? "Vendeur : n° de hibou ou nom RP" : "Vendeur : nom RP", "", 32).field("f_qty", "Quantité apportée", "", 7);
                 b.button(b.act("Fixer le tarif", "buyback.price", "pr", Long.toString(chosen.id()))).button(ViewBuilder.confirm(b.act("Payer le vendeur", "buyback.pay", "pr", Long.toString(chosen.id())), "Payer le vendeur depuis la banque de l'entreprise ?"));
             } else b.m("Vous pouvez consulter, mais le droit « Gérer le stock » est nécessaire pour racheter.");
@@ -1669,7 +1706,7 @@ public final class UiService {
         for (AccountingManager.Manual m : list)
             b.line(date(m.entryAt()) + " · " + (m.kind().equals("INCOME") ? "Produit" : "Charge") + " " + m.category() + " · " + clip(m.label(), 40) + " · " + money(m.amount()) + " · " + m.createdBy(),
                     m.kind().equals("INCOME") ? "g" : "r", ViewBuilder.confirm(b.act("Supprimer", "acct.manual.del", "i", Long.toString(m.id())), "Supprimer cette écriture ?"));
-        b.field("f_cat", "Catégorie (ex : Loyer, Aide)", "", 24).field("f_label", "Libellé", "", 80).field("f_amount", "Montant (PO)", "", 14);
+        b.field("f_cat", "Catégorie (ex : Loyer, Aide)", "", 24).field("f_label", "Libellé", "", 80).field("f_amount", "Montant (écus)", "", 14);
         b.button(ViewBuilder.nav("Retour", "acct", "id", Long.toString(cid))).button(b.act("Ajouter un produit", "acct.manual", "kind", "income")).button(b.act("Ajouter une charge", "acct.manual", "kind", "expense"));
         return b;
     }
@@ -1755,6 +1792,8 @@ public final class UiService {
             // --- académie
             case "acad.house.create", "acad.house.delete", "acad.student.add", "acad.student.remove", "acad.student.house",
                  "acad.points", "acad.points.multi", "acad.parch" -> academyAction(a, action, g);
+            // --- journal (Citizen Journal)
+            case "jou.publish", "jou.draft", "jou.delete", "jou.new", "jou.meta", "jou.add", "jou.block", "jou.up", "jou.down", "jou.rmblock", "jou.propose" -> journalAction(a, action, g);
             // --- compte personnel
             case "pos.add", "pos.sub", "pos.del", "pos.clear", "pos.checkout" -> saleAction(a, action, g);
             case "stock.create", "stock.update", "stock.toggle", "stock.restock", "stock.adjust", "stock.loss" -> stockAction(a, action, g);
@@ -1818,6 +1857,8 @@ public final class UiService {
             case "adm.census.unlock" -> { eco.census.adminUnlock(a, uuid(g, "p")).join(); yield "Fiche rouverte : le joueur peut la corriger."; }
             case "adm.census.validate" -> { eco.census.adminValidate(a, uuid(g, "p")).join(); yield "Fiche validée."; }
             case "adm.census.delete" -> { eco.census.adminDelete(a, uuid(g, "p")).join(); yield "Recensement effacé."; }
+            case "adm.census.reject" -> { eco.census.adminReject(a, uuid(g, "p"), arg(g, "f_motif")).join(); yield "Demande refusée : le joueur est prévenu."; }
+            case "census.request" -> { eco.census.request(a, arg(g, "f_first"), arg(g, "f_last"), arg(g, "f_age")).join(); yield "Demande envoyée au Conseil du royaume."; }
             case "notif.readall" -> { eco.notifications.markAllRead(a.id()).join(); yield "Notifications marquées comme lues."; }
 
             // --- demandes de creation
@@ -2090,6 +2131,267 @@ public final class UiService {
 
     /** Objet donné par /professeur et déposé par l'élève dans son panneau de compétences (100 parchemins = 1 point). */
     public static final String PARCHEMIN_ITEM = "citizencompetences:parchemin_academie";
+
+    // ------------------------------------------------------------------ journal (mod Citizen Journal)
+
+    /** Le journal de l'entreprise, si l'acteur en est membre (ou admin) ; manager = patron, gérant ou admin. */
+    private record JouCtx(Company c, boolean manager) { }
+
+    private JouCtx journal(Actor a, long cid) {
+        Company c = eco.companies.get(a, cid).join();
+        Member me = self(a, cid);
+        if (!"JOU".equals(c.emblem())) throw new EconomyException("NOT_JOURNAL", "Cette entreprise n'est pas un journal (emblème JOU).");
+        if (me == null && !a.admin()) throw new EconomyException("FORBIDDEN", "Réservé aux membres du journal.");
+        boolean manager = a.admin() || me.role() == CompanyRole.OWNER || me.role() == CompanyRole.MANAGER;
+        return new JouCtx(c, manager);
+    }
+
+    private static String statutArticle(String s) {
+        return switch (s) {
+            case "PUBLIE" -> "publié";
+            case "PROPOSE" -> "proposé";
+            default -> "brouillon";
+        };
+    }
+
+    private ViewBuilder vJournal(Actor a, Map<String, String> args) {
+        long cid = lng(args, "id");
+        String ids = Long.toString(cid);
+        JouCtx j = journal(a, cid);
+        ViewBuilder b = vb("jou", "Journal — " + j.c().name(), args);
+        b.button(ViewBuilder.nav("Retour", "company", "id", ids)).button(b.act("Nouvel article", "jou.new"));
+        List<String[]> list;
+        try { list = JournalWeb.articles(cid); }
+        catch (IllegalStateException e) { b.r(e.getMessage()); return b; }
+        long proposes = list.stream().filter(r -> "PROPOSE".equals(r[3])).count();
+        long publies = list.stream().filter(r -> "PUBLIE".equals(r[3])).count();
+        long gains = list.stream().mapToLong(r -> Long.parseLong(r[8])).sum();
+        b.g(publies + " article(s) publié(s) · " + proposes + " en attente de publication · " + money(gains) + " gagnés grâce aux réactions Discord");
+        b.m("Écrivez ici ou en jeu (Rédaction du journal) : un article commencé d'un côté se continue de l'autre.");
+        if (list.isEmpty()) b.m("Aucun article pour l'instant.");
+        for (String st : List.of("PROPOSE", "BROUILLON", "PUBLIE")) {
+            List<String[]> part = list.stream().filter(r -> st.equals(r[3])).toList();
+            if (part.isEmpty()) continue;
+            b.h(switch (st) { case "PROPOSE" -> "À publier"; case "BROUILLON" -> "Brouillons"; default -> "Publiés"; });
+            for (String[] r : part) {
+                String title = r[1].isBlank() ? "(sans titre)" : r[1];
+                List<View.Btn> btns = new ArrayList<>();
+                btns.add(ViewBuilder.nav("Lire", "jou_art", "id", ids, "art", r[0]));
+                if (!"PUBLIE".equals(st)) btns.add(ViewBuilder.nav("Modifier", "jou_edit", "id", ids, "art", r[0]));
+                if (!"PUBLIE".equals(st) && j.manager()) btns.add(ViewBuilder.confirm(b.act("Publier", "jou.publish", "art", r[0]), "Publier « " + clip(title, 40) + " » en jeu et sur Discord ?"));
+                if ("PROPOSE".equals(st)) btns.add(b.act("Brouillon", "jou.draft", "art", r[0]));
+                boolean canDelete = j.manager() || (!"PUBLIE".equals(st) && r[4].equals(a.name()));
+                if (canDelete) btns.add(ViewBuilder.confirm(b.act("Supprimer", "jou.delete", "art", r[0]), "Supprimer définitivement « " + clip(title, 40) + " » ?"));
+                String info = "PUBLIE".equals(st)
+                        ? date(Long.parseLong(r[6])) + " · " + r[7] + " réaction(s) · " + money(Long.parseLong(r[8])) + (r[9].isBlank() ? "" : " · Discord : " + clip(r[9], 40))
+                        : "modifié " + date(Long.parseLong(r[5]));
+                b.line(clip(title, 48) + "  [" + r[2] + "]  par " + r[4] + "  · " + info, "PUBLIE".equals(st) ? "n" : ("PROPOSE".equals(st) ? "g" : "m"), btns.toArray(View.Btn[]::new));
+            }
+        }
+        return b;
+    }
+
+    private ViewBuilder vJournalArticle(Actor a, Map<String, String> args) {
+        long cid = lng(args, "id");
+        long art = lng(args, "art");
+        String ids = Long.toString(cid);
+        JouCtx j = journal(a, cid);
+        ViewBuilder b = vb("jou_art", "Article — " + j.c().name(), args);
+        b.button(ViewBuilder.nav("Retour", "jou", "id", ids));
+        List<String[]> rows;
+        try { rows = JournalWeb.article(cid, art); }
+        catch (IllegalStateException e) { b.r(e.getMessage()); return b; }
+        String[] head = rows.get(0);
+        b.h(head[0].isBlank() ? "(sans titre)" : head[0]);
+        if (!head[1].isBlank()) b.m(head[1]);
+        b.g(head[2] + " · par " + head[3] + " · " + statutArticle(head[4]));
+        b.blank();
+        for (int i = 1; i < rows.size(); i++) {
+            String[] r = rows.get(i);
+            switch (r[0]) {
+                case "IMAGE" -> {
+                    if (web(args) && r.length > 4 && !r[4].isBlank()) b.line(cid + ":" + r[4], "img");
+                    b.m(r.length > 4 && !r[4].isBlank() ? (r[1].isBlank() ? "[Image]" : r[1]) : "[Image à ajouter]" + (r[1].isBlank() ? "" : " " + r[1]));
+                }
+                case "INTERVIEW" -> {
+                    if (!r[1].isBlank()) b.g("— " + r[1]);
+                    if (!r[3].isBlank()) b.n((r[2].isBlank() ? "" : r[2] + " : ") + r[3]);
+                }
+                default -> { for (String para : r[1].split("\n")) if (!para.isBlank()) b.n(para); }
+            }
+        }
+        if (!"PUBLIE".equals(head[4])) b.button(ViewBuilder.nav("Modifier", "jou_edit", "id", ids, "art", Long.toString(art)));
+        if (!"PUBLIE".equals(head[4]) && j.manager())
+            b.button(ViewBuilder.confirm(b.act("Publier", "jou.publish"), "Publier cet article en jeu et sur Discord ?"));
+        if ("PROPOSE".equals(head[4])) b.button(b.act("Remettre en brouillon", "jou.draft"));
+        return b;
+    }
+
+    /** Écran ouvert depuis le panneau web (images et envoi de fichiers). */
+    private static boolean web(Map<String, String> args) { return "1".equals(args.get("_web")); }
+
+    private static String typeBloc(String t) {
+        return switch (t) { case "IMAGE" -> "Image"; case "INTERVIEW" -> "Interview"; default -> "Paragraphe"; };
+    }
+
+    private ViewBuilder vJournalEdit(Actor a, Map<String, String> args) {
+        long cid = lng(args, "id");
+        long art = lng(args, "art");
+        String ids = Long.toString(cid), arts = Long.toString(art);
+        JouCtx j = journal(a, cid);
+        ViewBuilder b = vb("jou_edit", "Rédaction — " + j.c().name(), args);
+        b.button(ViewBuilder.nav("Retour", "jou", "id", ids));
+        List<String[]> rows;
+        try { rows = JournalWeb.article(cid, art); }
+        catch (IllegalStateException e) { b.r(e.getMessage()); return b; }
+        String[] head = rows.get(0);
+        if ("PUBLIE".equals(head[4])) {
+            b.r("Cet article est publié : il ne se modifie plus (supprimez-le puis republiez).");
+            b.button(ViewBuilder.nav("Lire", "jou_art", "id", ids, "art", arts));
+            return b;
+        }
+        b.g("Statut : " + statutArticle(head[4]) + " · par " + head[3]);
+        b.m("Rubriques : Actualité, Interview, Enquête, Chronique, Annonce, Économie, Culture, Aventure.");
+        b.h("Contenu (" + (rows.size() - 1) + " bloc(s), 16 au maximum)");
+        if (rows.size() == 1) b.m("Aucun bloc : ajoutez un paragraphe, une interview ou une image.");
+        for (int i = 1; i < rows.size(); i++) {
+            String[] r = rows.get(i);
+            String idx = Integer.toString(i - 1);
+            String apercu = switch (r[0]) {
+                case "IMAGE" -> (r.length > 4 && !r[4].isBlank() ? "image" : "pas encore d'image") + (r[1].isBlank() ? "" : " · " + r[1]);
+                case "INTERVIEW" -> (r[1].isBlank() ? "(question vide)" : r[1]) + (r[2].isBlank() ? "" : " — " + r[2]);
+                default -> r[1].isBlank() ? "(vide)" : r[1].replace('\n', ' ');
+            };
+            b.line(i + ". " + typeBloc(r[0]) + " : " + clip(apercu, 70), r[1].isBlank() && (r.length < 5 || r[4].isBlank()) && r[3].isBlank() ? "m" : "n",
+                    ViewBuilder.nav("Modifier", "jou_block", "id", ids, "art", arts, "idx", idx),
+                    b.act("↑", "jou.up", "idx", idx), b.act("↓", "jou.down", "idx", idx),
+                    ViewBuilder.confirm(b.act("Supprimer", "jou.rmblock", "idx", idx), "Supprimer le bloc " + i + " ?"));
+        }
+        b.field("f_title", "Titre", args.getOrDefault("f_title", head[0]), 80).field("f_sub", "Sous-titre", args.getOrDefault("f_sub", head[1]), 160).field("f_cat", "Rubrique", args.getOrDefault("f_cat", head[2]), 30);
+        b.button(b.act("Enregistrer", "jou.meta"))
+                .button(b.act("+ Paragraphe", "jou.add", "type", "TEXTE"))
+                .button(b.act("+ Interview", "jou.add", "type", "INTERVIEW"))
+                .button(b.act("+ Image", "jou.add", "type", "IMAGE"))
+                .button(ViewBuilder.nav("Aperçu", "jou_art", "id", ids, "art", arts));
+        if (j.manager()) b.button(ViewBuilder.confirm(b.act("Publier", "jou.publish"), "Publier cet article en jeu et sur Discord ?"));
+        else if (!"PROPOSE".equals(head[4])) b.button(b.act("Proposer au patron", "jou.propose"));
+        b.button(ViewBuilder.confirm(b.act("Supprimer l'article", "jou.delete"), "Supprimer définitivement cet article ?"));
+        return b;
+    }
+
+    private ViewBuilder vJournalBlock(Actor a, Map<String, String> args) {
+        long cid = lng(args, "id");
+        long art = lng(args, "art");
+        int idx = (int) lng(args, "idx");
+        String ids = Long.toString(cid), arts = Long.toString(art);
+        JouCtx j = journal(a, cid);
+        ViewBuilder b = vb("jou_block", "Bloc " + (idx + 1) + " — " + j.c().name(), args);
+        b.button(ViewBuilder.nav("Retour", "jou_edit", "id", ids, "art", arts));
+        List<String[]> rows;
+        try { rows = JournalWeb.article(cid, art); }
+        catch (IllegalStateException e) { b.r(e.getMessage()); return b; }
+        if (idx < 0 || idx + 1 >= rows.size()) { b.r("Bloc introuvable."); return b; }
+        String[] r = rows.get(idx + 1);
+        b.h(typeBloc(r[0]) + " — article « " + clip(rows.get(0)[0].isBlank() ? "sans titre" : rows.get(0)[0], 50) + " »");
+        switch (r[0]) {
+            case "IMAGE" -> {
+                boolean has = r.length > 4 && !r[4].isBlank();
+                if (web(args)) {
+                    if (has) b.line(cid + ":" + r[4], "img"); else b.m("Pas encore d'image.");
+                    b.m("PNG ou JPG, 10 Mo au maximum ; l'image est réduite à 1024 × 1400 pixels.");
+                    b.field("file_image", has ? "Remplacer l'image" : "Choisir une image", cid + ":" + art + ":" + idx, 0);
+                } else {
+                    b.m(has ? "Image en place." : "Pas encore d'image : importez-la depuis le site ou la Rédaction du journal.");
+                }
+                b.field("f_text", "Légende", args.getOrDefault("f_text", r[1]), 120);
+            }
+            case "INTERVIEW" -> b.field("f_text", "Question", args.getOrDefault("f_text", r[1]), 200)
+                    .field("f_who", "Personne interviewée", args.getOrDefault("f_who", r[2]), 40)
+                    .field("f_answer", "Réponse", args.getOrDefault("f_answer", r[3]), 1500);
+            default -> b.field("f_text", "Paragraphe", args.getOrDefault("f_text", r[1]), 1500);
+        }
+        b.button(b.act("Enregistrer", "jou.block"));
+        return b;
+    }
+
+    private String journalAction(Actor a, String action, Map<String, String> g) {
+        long cid = lng(g, "id");
+        JouCtx j = journal(a, cid);
+        String by = a.isCouncil() ? "Conseil royal" : rp(a.id());
+        UUID byId = a.isCouncil() ? null : a.id();
+        try {
+            if (action.equals("jou.new")) {
+                long art = JournalWeb.creer(cid, j.c().name(), a.isCouncil() ? "Conseil royal" : a.name(), byId);
+                g.put("art", Long.toString(art));
+                g.put("_go", "jou_edit");
+                return "Nouvel article créé : donnez-lui un titre puis ajoutez le contenu.";
+            }
+            long art = lng(g, "art");
+            // depuis l'editeur, le titre saisi est enregistre avec l'action (rien n'est perdu en ajoutant un bloc)
+            if (g.containsKey("f_title") && !action.equals("jou.delete") && !action.equals("jou.meta"))
+                JournalWeb.modifier(cid, art, "meta", Map.of("titre", arg(g, "f_title"), "sous_titre", arg(g, "f_sub"), "rubrique", arg(g, "f_cat")));
+            return switch (action) {
+                case "jou.meta" -> JournalWeb.modifier(cid, art, "meta", Map.of("titre", arg(g, "f_title"), "sous_titre", arg(g, "f_sub"), "rubrique", arg(g, "f_cat")));
+                case "jou.add" -> {
+                    String msg = JournalWeb.modifier(cid, art, "ajouter", Map.of("type", arg(g, "type")));
+                    g.put("idx", Integer.toString(JournalWeb.article(cid, art).size() - 2));
+                    g.put("_go", "jou_block");
+                    yield msg;
+                }
+                case "jou.block" -> {
+                    String msg = JournalWeb.modifier(cid, art, "bloc", Map.of("index", arg(g, "idx"), "texte", arg(g, "f_text"), "qui", arg(g, "f_who"), "reponse", arg(g, "f_answer")));
+                    g.put("_go", "jou_edit");
+                    yield msg;
+                }
+                case "jou.up" -> JournalWeb.modifier(cid, art, "monter", Map.of("index", arg(g, "idx")));
+                case "jou.down" -> JournalWeb.modifier(cid, art, "descendre", Map.of("index", arg(g, "idx")));
+                case "jou.rmblock" -> JournalWeb.modifier(cid, art, "retirer", Map.of("index", arg(g, "idx")));
+                case "jou.propose" -> {
+                    String msg = JournalWeb.modifier(cid, art, "proposer", Map.of());
+                    g.put("_go", "jou");
+                    yield msg;
+                }
+                case "jou.publish" -> {
+                    String msg = JournalWeb.action(cid, art, "publier", by, byId, j.manager());
+                    if ("jou_edit".equals(g.get("_v"))) g.put("_go", "jou");
+                    yield msg;
+                }
+                case "jou.draft" -> JournalWeb.action(cid, art, "brouillon", by, byId, j.manager());
+                default -> {
+                    String msg = JournalWeb.action(cid, art, "supprimer", by, byId, j.manager());
+                    g.put("_go", "jou");
+                    yield msg;
+                }
+            };
+        } catch (IllegalStateException e) {
+            throw new EconomyException("JOURNAL", e.getMessage());
+        }
+    }
+
+    /** Image envoyée depuis le panneau web pour un bloc image ; renvoie l'écran du bloc. */
+    public View journalUpload(Actor a, long cid, long art, int idx, byte[] data) {
+        Map<String, String> args = new LinkedHashMap<>();
+        args.put("id", Long.toString(cid)); args.put("art", Long.toString(art)); args.put("idx", Integer.toString(idx)); args.put("_web", "1");
+        String msg, kind;
+        try {
+            rateLimit(a);
+            journal(a, cid);
+            msg = JournalWeb.image(cid, art, idx, data);
+            kind = "ok";
+        } catch (Throwable t) {
+            Throwable u = EconomyException.unwrap(t);
+            msg = u instanceof EconomyException || u instanceof IllegalStateException ? u.getMessage() : "Erreur interne (voir les journaux du serveur).";
+            kind = "err";
+        }
+        try { return render(a, "jou_block", args, msg, kind); }
+        catch (Throwable t) { return render(a, "companies", Map.of(), msg, "err"); }
+    }
+
+    /** PNG d'une image du journal pour le panneau web, null si l'acteur n'y a pas accès. */
+    public byte[] journalImage(Actor a, long cid, String imageId) {
+        try { journal(a, cid); return JournalWeb.imageData(cid, imageId); }
+        catch (RuntimeException e) { return null; }
+    }
 
     private ViewBuilder vAcademies(Actor a, Map<String, String> args) {
         List<Company> list = eco.academy.academiesOf(a).join();

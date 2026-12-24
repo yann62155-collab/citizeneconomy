@@ -218,6 +218,17 @@ class UiServiceTest {
     }
 
     @Test
+    void journalTabForJouCompanies() {
+        assertTrue(act(alice, "open", "to", "main").buttons().stream().anyMatch(b -> b.action().equals("ext.journal")), "onglet Journal du royaume");
+        act(alice, "req.submit", "f_name", "Gazette Royale", "f_desc", "Le journal du royaume", "f_sector", "Presse", "f_emblem", "JOU", "_v", "create");
+        act(admin, "adm.req.accept", "r", Long.toString(eco.companies.pendingRequests(admin).join().get(0).id()), "f_note", "ok", "_v", "adm_requests");
+        String id = Long.toString(eco.companies.companiesOf(alice.id()).join().get(0).id());
+        View co = act(alice, "open", "to", "company", "id", id);
+        assertTrue(co.buttons().stream().anyMatch(b -> b.label().equals("Rédaction du journal") && "ext.journal".equals(b.action()) && id.equals(b.args().get("id"))));
+        assertEquals("err", ui.errorView(alice, java.util.Map.of("_v", "company", "id", id), "absent").kind());
+    }
+
+    @Test
     void bankScreensLivretAndPremiumThroughTheUi() {
         act(alice, "req.submit", "f_name", "Banque Royale", "f_desc", "La banque du royaume", "f_sector", "Banque", "f_emblem", "BAN", "_v", "create");
         act(admin, "adm.req.accept", "r", Long.toString(eco.companies.pendingRequests(admin).join().get(0).id()), "f_note", "ok", "_v", "adm_requests");
@@ -458,12 +469,12 @@ class UiServiceTest {
         // panier : on ne peut pas depasser le stock
         assertNotEquals("err", act(alice, "pos.add", "pr", pr, "q", "4", "_v", "pos", "id", id).kind());
         assertEquals("err", act(alice, "pos.add", "pr", pr, "q", "7", "_v", "pos", "id", id).kind());
-        assertTrue(text(act(alice, "open", "to", "pos", "id", id)).contains("4 × Pain = 20 PO"));
+        assertTrue(text(act(alice, "open", "to", "pos", "id", id)).contains("4 × Pain = 20 écus"));
         assertNotEquals("err", act(alice, "pos.sub", "pr", pr, "_v", "pos", "id", id).kind());
         // vente au comptoir
         View sold = act(alice, "pos.checkout", "f_customer", "", "_v", "pos", "id", id);
         assertEquals("ok", sold.kind(), sold.message());
-        assertTrue(sold.message().contains("encaissée : 15 PO"), sold.message());
+        assertTrue(sold.message().contains("encaissée : 15 écus"), sold.message());
         assertEquals(7, eco.stock.get(alice, pain).join().stock());
         assertEquals("err", act(alice, "pos.checkout", "f_customer", "", "_v", "pos", "id", id).kind()); // panier vide
         // vente facturee a Bob par pseudo, puis paiement
@@ -479,8 +490,8 @@ class UiServiceTest {
         String sales = text(act(alice, "open", "to", "sales", "id", id));
         assertTrue(sales.contains("V-000001") && sales.contains("V-000002") && sales.contains("Payée"), sales);
         String acct = text(act(alice, "open", "to", "acct", "id", id, "per", "all"));
-        assertTrue(acct.contains("Ventes (2) : 25 PO"), acct);
-        assertTrue(acct.contains("Résultat : 15 PO"), acct); // 25 de ventes - 5 pains x 2 PO de cout
+        assertTrue(acct.contains("Ventes (2) : 25 écus"), acct);
+        assertTrue(acct.contains("Résultat : 15 écus"), acct); // 25 de ventes - 5 pains x 2 écus de cout
         assertNotEquals("err", act(alice, "open", "to", "acct_journal", "id", id, "per", "all").kind());
         assertEquals("ok", act(alice, "acct.manual", "kind", "expense", "f_cat", "Loyer", "f_label", "Loyer de la semaine", "f_amount", "5", "_v", "acct_manual", "id", id).kind());
         // le patron remet la vente au comptoir en stock, Bob (sans droit) ne le peut pas
@@ -499,17 +510,17 @@ class UiServiceTest {
         String id = Long.toString(forge.id());
         eco.bank.deposit(alice, UUID.randomUUID(), 1000).join();
         eco.bank.businessDeposit(alice, forge.id(), UUID.randomUUID(), 600).join();
-        // article cree avec une marge de 50 % et un tarif de rachat de 4 PO
+        // article cree avec une marge de 50 % et un tarif de rachat de 4 écus
         assertEquals("ok", act(alice, "stock.create", "f_sku", "FER", "f_name", "Minerai de fer", "f_price", "", "f_cost", "4", "f_margin", "50", "f_buy", "4", "f_qty", "0", "f_min", "0", "_v", "stock", "id", id).kind());
         StockManager.Product fer = eco.stock.list(alice, forge.id(), false).join().get(0);
         assertEquals(6, fer.price());
         assertEquals("err", act(alice, "stock.create", "f_name", "Mauvaise marge", "f_price", "1", "f_cost", "1", "f_margin", "abc", "_v", "stock", "id", id).kind());
         // ecran de rachat : choisir l'article, payer Bob
         String pr = Long.toString(fer.id());
-        assertTrue(text(act(alice, "open", "to", "buyback", "id", id, "pr", pr)).contains("rachat 4 PO l'unité"));
+        assertTrue(text(act(alice, "open", "to", "buyback", "id", id, "pr", pr)).contains("rachat 4 écus l'unité"));
         View paid = act(alice, "buyback.pay", "f_seller", "Bob Durand", "f_qty", "25", "pr", pr, "_v", "buyback", "id", id);
         assertEquals("ok", paid.kind(), paid.message());
-        assertTrue(paid.message().contains("R-000001") && paid.message().contains("100 PO"), paid.message());
+        assertTrue(paid.message().contains("R-000001") && paid.message().contains("100 écus"), paid.message());
         assertEquals(100, eco.bank.personalBalance(bob).join());
         assertEquals(25, eco.stock.get(alice, fer.id()).join().stock());
         assertTrue(text(act(alice, "open", "to", "buyback", "id", id)).contains("R-000001"));
@@ -517,7 +528,7 @@ class UiServiceTest {
         assertEquals("ok", act(alice, "buyback.price", "f_buy", "5", "pr", pr, "_v", "buyback", "id", id).kind());
         assertEquals(5, eco.stock.get(alice, fer.id()).join().buyback());
         assertEquals("err", act(bob, "buyback.pay", "f_seller", "Bob Durand", "f_qty", "1", "pr", pr, "_v", "buyback", "id", id).kind());
-        assertTrue(text(act(alice, "open", "to", "acct", "id", id, "per", "all")).contains("rachats de marchandise aux joueurs : 100 PO"));
+        assertTrue(text(act(alice, "open", "to", "acct", "id", id, "per", "all")).contains("rachats de marchandise aux joueurs : 100 écus"));
     }
     @Test
     void playersAreDesignatedAndShownByRpNameNeverByPseudo() {

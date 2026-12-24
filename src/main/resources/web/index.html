@@ -24,13 +24,16 @@ button.sm{padding:3px 10px;font-size:14px}
 .bar{display:flex;gap:8px;flex-wrap:wrap;margin-top:16px}
 .fields{margin-top:14px;display:grid;gap:10px}
 label{display:block;color:var(--gold);font-size:14px;margin-bottom:3px}
-input{width:100%;font:inherit;color:var(--parch);background:#0d0a0a;border:1px solid #5a4a2a;border-radius:3px;padding:7px 9px}
-input:focus{outline:2px solid var(--gold)}
+input,textarea{width:100%;font:inherit;color:var(--parch);background:#0d0a0a;border:1px solid #5a4a2a;border-radius:3px;padding:7px 9px}
+input:focus,textarea:focus{outline:2px solid var(--gold)}
 .msg{padding:9px 12px;margin-bottom:12px;border-radius:3px;border:1px solid}
 .msg.ok{border-color:var(--ok);color:var(--ok)}.msg.err{border-color:var(--err);color:var(--err)}.msg.info{border-color:var(--gold);color:var(--gold)}
 .tabs{display:flex;gap:8px;margin-bottom:14px}
 .tabs button.on{background:var(--red);border-color:var(--gold2)}
 .hint{color:var(--mut);font-size:14px;margin:8px 0}
+textarea{min-height:140px;resize:vertical;line-height:1.45}
+.jimg{max-width:100%;max-height:420px;border:1px solid var(--gold);border-radius:3px;display:block;margin:6px 0}
+input[type=file]{padding:6px;cursor:pointer}
 </style>
 </head>
 <body>
@@ -127,6 +130,37 @@ function btn(b, view, small) {
   return e;
 }
 
+// image du journal : reduite dans le navigateur (1024 x 1400 au plus), envoyee en JPEG, reecrite en PNG par le serveur
+function fileInput(x, view) {
+  const i = el('input'); i.type = 'file'; i.accept = 'image/png,image/jpeg,image/webp';
+  const [c, art, idx] = x.value.split(':');
+  i.onchange = () => {
+    const file = i.files && i.files[0];
+    if (!file) return;
+    const img = new Image();
+    const url = URL.createObjectURL(file);
+    img.onload = async () => {
+      URL.revokeObjectURL(url);
+      const k = Math.min(1, 1024 / img.width, 1400 / img.height);
+      const cv = document.createElement('canvas');
+      cv.width = Math.max(1, Math.round(img.width * k)); cv.height = Math.max(1, Math.round(img.height * k));
+      const g = cv.getContext('2d'); g.fillStyle = '#fff'; g.fillRect(0, 0, cv.width, cv.height); g.drawImage(img, 0, 0, cv.width, cv.height);
+      view.message = 'Envoi de l\'image…'; view.kind = 'info'; render(view);
+      const fields = {};
+      document.querySelectorAll('[data-f]').forEach(e => { fields[e.dataset.f] = e.value; });
+      if (file.size > 10 * 1024 * 1024) { view.message = 'Image trop lourde (10 Mo au maximum).'; view.kind = 'err'; render(view); return; }
+      const r = await api('/api/jupload', {c, art, idx, data: cv.toDataURL('image/jpeg', 0.92)});
+      if (r.status === 401) return loginScreen(r.data.error);
+      if (r.status !== 200 || !r.data.lines) { view.message = r.data.error || 'Erreur.'; view.kind = 'err'; render(view); return; }
+      for (const fl of r.data.fields) if (fields[fl.id] !== undefined && !fl.id.startsWith('file_')) fl.value = fields[fl.id];
+      current = r.data; render(current);
+    };
+    img.onerror = () => { URL.revokeObjectURL(url); view.message = 'Image illisible (PNG ou JPG).'; view.kind = 'err'; render(view); };
+    img.src = url;
+  };
+  return i;
+}
+
 function render(v) {
   app.replaceChildren();
   const card = el('div', 'card');
@@ -134,6 +168,12 @@ function render(v) {
   if (v.message) card.append(el('div', 'msg ' + (v.kind || 'info'), v.message));
   for (const l of v.lines) {
     const row = el('div', 'line');
+    if (l.s === 'img') {
+      const p = l.t.split(':');
+      const im = el('img', 'jimg'); im.alt = 'Image de l\'article';
+      im.src = '/api/jimg?c=' + encodeURIComponent(p[0]) + '&i=' + encodeURIComponent(p[1]);
+      row.append(im); card.append(row); continue;
+    }
     row.append(el('div', 't s-' + l.s, l.t));
     for (const b of l.b) row.append(btn(b, v, true));
     card.append(row);
@@ -142,7 +182,9 @@ function render(v) {
     const f = el('div', 'fields');
     for (const x of v.fields) {
       const w = el('div'); w.append(el('label', '', x.label));
-      const i = el('input'); i.dataset.f = x.id; i.value = x.value; i.maxLength = x.max || 200; w.append(i); f.append(w);
+      if (x.id.startsWith('file_')) { w.append(fileInput(x, v)); f.append(w); continue; }
+      const i = (x.max || 0) > 200 ? el('textarea') : el('input');
+      i.dataset.f = x.id; i.value = x.value; i.maxLength = x.max || 200; w.append(i); f.append(w);
     }
     card.append(f);
   }

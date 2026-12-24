@@ -84,7 +84,7 @@ public final class ViewCodec {
             String k = e.getKey();
             if (k.length() > 32 || e.getValue() instanceof Map || e.getValue() instanceof List) throw new IllegalArgumentException("arguments invalides");
             String v = e.getValue() == null ? "" : e.getValue().toString();
-            if (v.length() > 1100) throw new IllegalArgumentException("arguments invalides");
+            if (v.length() > 1600) throw new IllegalArgumentException("arguments invalides");
             out.put(k, v);
         }
         return out;

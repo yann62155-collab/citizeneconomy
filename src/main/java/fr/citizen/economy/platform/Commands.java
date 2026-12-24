@@ -32,7 +32,7 @@ public final class Commands {
                                         com.mojang.brigadier.arguments.StringArgumentType.getString(c, "entreprise")))))));
         root.then(net.minecraft.commands.Commands.literal("help").executes(c -> help(c.getSource())));
         d.register(root);
-        // Recensement des citoyens : reserve aux employes de la couronne (et aux admins)
+        // Recensement : le joueur fait sa demande, le Conseil du royaume (employes de la couronne, admins) la valide
         d.register(net.minecraft.commands.Commands.literal("recensement").executes(c -> census(c.getSource())));
         // Académie : réservé aux employés des entreprises à l'emblème ACA (vérifié par le service)
         d.register(net.minecraft.commands.Commands.literal("professeur")
@@ -137,9 +137,8 @@ public final class Commands {
             try { ok = rt.economy().census.canCensus(Admins.actor(p)).join(); } catch (RuntimeException e) { ok = false; }
             final boolean allowed = ok;
             p.server.execute(() -> {
-                if (!allowed) p.sendSystemMessage(Component.literal("Le recensement est réservé aux employés de la couronne. Présentez-vous à l'un d'eux pour être recensé.")
-                        .withStyle(net.minecraft.ChatFormatting.RED));
-                else rt.open(p, "adm_census");
+                // le joueur remplit sa demande ; le Conseil (employes de la couronne, admins) voit la liste a valider
+                rt.open(p, allowed ? "adm_census" : "census");
             });
         });
         return 1;
@@ -208,7 +207,7 @@ public final class Commands {
                 "/ceconomy : menu principal (touche K)",
                 "/ceconomy bank : banque et monnaie",
                 "/ceconomy company : mes entreprises",
-                "/recensement : recenser les citoyens (réservé aux employés de la couronne et aux admins)",
+                "/recensement : demander son recensement (validé par le Conseil du royaume) ; pour le Conseil, valider les demandes",
                 "/professeur : Académie (employés des entreprises ACA) ; /professeur <élève> [nombre] : remettre des parchemins",
                 "/ceconomy create : demander la création d'une entreprise",
                 "/ceconomy announcements : annonces publiques",

@@ -76,7 +76,7 @@ class ServiceRequestTest {
         assertEquals(List.of(), eco.transactions.verifyBalances().join());
         // le joueur est prevenu, avec le nom RP du patron / de l'entreprise, jamais un pseudo
         String msg = eco.notifications.history(hunter.id(), 5, 0).join().get(0).message();
-        assertTrue(msg.contains("Forge Royale") && msg.contains("300 PO") && !msg.contains("Pseudo"), msg);
+        assertTrue(msg.contains("Forge Royale") && msg.contains("300 écus") && !msg.contains("Pseudo"), msg);
         // une demande payee ne se rejoue pas
         assertEquals("BAD_STATE", code(() -> eco.services.validate(boss, id).join()));
         assertEquals("BAD_STATE", code(() -> eco.services.cancel(boss, id).join()));

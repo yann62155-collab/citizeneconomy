@@ -47,7 +47,7 @@ class FinalChecksTest {
             tax.closePeriods().join();
             tax.setPersonalIncomeTypes(admin, Set.of(TxType.SALARY)).join();
             tax.setTax(admin, TaxKind.PERSONAL_INCOME, TaxBase.SELECTED_INCOME, 1000, true, TaxMode.DECLARATION).join(); // 10 %, effet dimanche
-            // salaire de 800 PO verse la semaine suivante, plus un virement de 5000 qui ne doit PAS etre impose
+            // salaire de 800 écus verse la semaine suivante, plus un virement de 5000 qui ne doit PAS etre impose
             db.write(c -> {
                 Sql.insert(c, "INSERT INTO transactions(tx_uuid,type,taxable,amount,source_type,source_id,target_type,target_id,created_at) VALUES (?, 'SALARY', 1, 800, 'BUSINESS', ?, 'PERSONAL', ?, ?)",
                         UUID.randomUUID().toString(), Long.toString(cid), bob.id().toString(), at("2026-11-17T10:00:00"));

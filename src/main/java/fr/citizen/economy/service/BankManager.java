@@ -50,7 +50,7 @@ public final class BankManager {
             if (!Sql.exists(c, "SELECT 1 FROM players WHERE uuid = ?", to)) throw new EconomyException("TARGET_UNKNOWN", "Joueur destinataire inconnu.");
             String d = Validation.optional(description, 200, "Description");
             TxResult r = TransactionManager.apply(c, new TxRequest(txUuid, TxType.TRANSFER, amount, AccountRef.personal(a.id()), AccountRef.personal(to), d, a.id()));
-            if (!r.replayed()) Records.notify(c, to, "TRANSFER_RECEIVED", "Vous avez reçu " + amount + " PO de " + PlayerManager.displayName(c, a.id()) + ".", System.currentTimeMillis());
+            if (!r.replayed()) Records.notify(c, to, "TRANSFER_RECEIVED", "Vous avez reçu " + fr.citizen.economy.service.Monnaie.ecus(amount) + " de " + PlayerManager.displayName(c, a.id()) + ".", System.currentTimeMillis());
             return r;
         });
     }
@@ -98,7 +98,7 @@ public final class BankManager {
             TxResult r = TransactionManager.apply(c, new TxRequest(txUuid, TxType.TRANSFER, amount, AccountRef.business(companyId), target, d, a.id()));
             if (!r.replayed() && target.type() == AccountType.PERSONAL)
                 Records.notify(c, UUID.fromString(target.id()), "TRANSFER_RECEIVED",
-                        "Vous avez reçu " + amount + " PO de « " + au.company().name() + " ».", System.currentTimeMillis());
+                        "Vous avez reçu " + fr.citizen.economy.service.Monnaie.ecus(amount) + " de « " + au.company().name() + " ».", System.currentTimeMillis());
             return r;
         });
     }
@@ -127,7 +127,7 @@ public final class BankManager {
 
     private static void cashLimit(long amount) {
         if (amount > MAX_CASH_OPERATION)
-            throw new EconomyException("CASH_LIMIT", "Maximum " + MAX_CASH_OPERATION + " PO par opération en espèces.");
+            throw new EconomyException("CASH_LIMIT", "Maximum " + fr.citizen.economy.service.Monnaie.ecus(MAX_CASH_OPERATION) + " par opération en espèces.");
     }
 
     private static List<LedgerLine> history(java.sql.Connection c, AccountRef acct, int limit, int offset) throws java.sql.SQLException {
