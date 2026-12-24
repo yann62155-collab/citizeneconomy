@@ -41,11 +41,15 @@ public class CitizenEconomy {
         NeoForge.EVENT_BUS.addListener(fr.citizen.economy.platform.ChestEvents::onPlace);
         NeoForge.EVENT_BUS.addListener(fr.citizen.economy.platform.ChestEvents::onBreak);
         NeoForge.EVENT_BUS.addListener(fr.citizen.economy.platform.ChestEvents::onExplosion);
+        fr.citizen.economy.platform.HouseEvents.register();
 
         if (FMLEnvironment.dist == Dist.CLIENT) fr.citizen.economy.client.ClientSetup.init(modBus);
     }
 
-    private void onCommands(RegisterCommandsEvent e) { Commands.register(e.getDispatcher()); }
+    private void onCommands(RegisterCommandsEvent e) {
+        Commands.register(e.getDispatcher());
+        fr.citizen.economy.platform.HouseCommands.register(e.getDispatcher());
+    }
 
     private void onServerStarting(ServerStartingEvent e) { EconomyRuntime.start(e.getServer()); }
 

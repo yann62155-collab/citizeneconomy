@@ -23,6 +23,8 @@ public final class ModItems {
     public static final DeferredItem<Item> GOLD = ITEMS.registerSimpleItem("coin_gold", new Item.Properties().stacksTo(64).rarity(Rarity.UNCOMMON));
     public static final DeferredItem<Item> PLATINUM = ITEMS.registerSimpleItem("coin_platinum", new Item.Properties().stacksTo(64).rarity(Rarity.RARE));
     /** Piece academique : gagnee par les eleves (1 par heure de jeu), rachetee par la banque. */
+    /** Baton d'arpenteur (admins) : coins et porte des maisons a louer. */
+    public static final DeferredItem<Item> SURVEYOR = ITEMS.registerSimpleItem("baton_arpenteur", new Item.Properties().stacksTo(1).rarity(Rarity.EPIC));
     public static final DeferredItem<Item> ACADEMY_COIN = ITEMS.registerSimpleItem("piece_academique", new Item.Properties().stacksTo(64).rarity(Rarity.UNCOMMON));
 
     public static final DeferredHolder<CreativeModeTab, CreativeModeTab> TAB = TABS.register("main", () -> CreativeModeTab.builder()
@@ -34,6 +36,7 @@ public final class ModItems {
                 out.accept(GOLD.get());
                 out.accept(PLATINUM.get());
                 out.accept(ACADEMY_COIN.get());
+                out.accept(SURVEYOR.get());
             }).build());
 
     private ModItems() { }

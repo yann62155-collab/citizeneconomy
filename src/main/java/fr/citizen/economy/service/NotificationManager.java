@@ -35,6 +35,31 @@ public final class NotificationManager {
         });
     }
 
+    /** Avis a envoyer aussi par hibou : id, joueur, type, message. */
+    public record OwlNotif(long id, UUID player, String type, String message) { }
+
+    /** Avis des types donnes (moins de 7 jours) pas encore envoyes par hibou. */
+    public CompletableFuture<List<OwlNotif>> owlPending(List<String> types, int limit) {
+        return db.read(c -> {
+            String in = String.join(",", java.util.Collections.nCopies(types.size(), "?"));
+            Object[] params = new Object[types.size() + 2];
+            for (int i = 0; i < types.size(); i++) params[i] = types.get(i);
+            params[types.size()] = System.currentTimeMillis() - 7L * 86_400_000L;
+            params[types.size() + 1] = Math.max(1, Math.min(limit, 50));
+            return Sql.query(c, "SELECT n.id, n.player_uuid, n.type, n.message FROM notifications n LEFT JOIN notification_owls o ON o.notification_id = n.id "
+                    + "WHERE o.notification_id IS NULL AND n.type IN (" + in + ") AND n.created_at >= ? ORDER BY n.id LIMIT ?",
+                    rs -> new OwlNotif(rs.getLong(1), UUID.fromString(rs.getString(2)), rs.getString(3), rs.getString(4)), params);
+        });
+    }
+
+    public CompletableFuture<Void> markOwled(List<Long> ids) {
+        return db.write(c -> {
+            long now = System.currentTimeMillis();
+            for (long id : ids) Sql.update(c, "INSERT OR IGNORE INTO notification_owls(notification_id, sent_at) VALUES (?,?)", id, now);
+            return null;
+        });
+    }
+
     public CompletableFuture<List<Notif>> history(UUID player, int limit, int offset) {
         return db.read(c -> Sql.query(c, "SELECT id,type,message,created_at,read_at FROM notifications WHERE player_uuid = ? ORDER BY id DESC LIMIT ? OFFSET ?",
                 MAPPER, player, Math.max(1, Math.min(limit, 100)), Math.max(0, offset)));

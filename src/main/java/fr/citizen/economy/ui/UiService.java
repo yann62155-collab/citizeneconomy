@@ -20,7 +20,7 @@ import java.util.function.LongSupplier;
  * metier qui revalident permissions, soldes et montants. Appeler depuis un thread de travail (appels bloquants).
  */
 public final class UiService {
-    private static final Set<String> KEEP = Set.of("id", "p", "a", "i", "d", "r", "mode", "role", "pr", "s", "per", "rc", "c", "dir", "blk", "art", "idx", "l", "amt", "days");
+    private static final Set<String> KEEP = Set.of("id", "p", "a", "i", "d", "r", "mode", "role", "pr", "s", "per", "rc", "c", "dir", "blk", "art", "idx", "l", "amt", "days", "hid");
     private static final long DAY = 86_400_000L;
     private static final int LIST = 25;
 
@@ -94,6 +94,8 @@ public final class UiService {
             case "bank_rates" -> vBankRates(a, args);
             case "loans" -> vLoans(a, args);
             case "grades" -> vGrades(a, args);
+            case "houses" -> vHouses(a, args);
+            case "house_rent" -> vHouseRent(a, args);
             case "loan_new" -> vLoanNew(a, args);
             case "loan" -> vLoan(a, args);
             case "create" -> vCreate(a, args);
@@ -403,6 +405,21 @@ public final class UiService {
             for (SavingsManager.Entry e : eco.savings.entries(a.id(), 4).join())
                 b.line(date(e.at()) + "  " + (e.delta() > 0 ? "+" : "") + money(e.delta()) + "  " + e.note() + "  (livret " + money(e.balanceAfter()) + ")", e.delta() > 0 ? "n" : "r");
         }
+        List<HouseManager.House> myHouses = eco.houses.mine(a.id()).join();
+        if (!myHouses.isEmpty()) {
+            b.h("Mes maisons");
+            for (HouseManager.House h : myHouses) {
+                String hid = Long.toString(h.id());
+                if ("OFFER".equals(h.status()))
+                    b.line("Offre : « " + h.name() + " » pour " + money(h.rent()) + " par semaine (porte en " + h.doorX() + " " + h.doorY() + " " + h.doorZ() + ")", "g",
+                            ViewBuilder.confirm(b.act("Accepter", "house.accept", "hid", hid), "Louer « " + h.name() + " » ? " + money(h.rent())
+                                    + " sont payés maintenant pour la 1re semaine, puis chaque samedi à 22 h. Si le loyer n'est pas payé, vous perdez la maison."),
+                            b.act("Refuser", "house.refuse", "hid", hid));
+                else
+                    b.line("« " + h.name() + " » · " + money(h.rent()) + " chaque samedi à 22 h · payé jusqu'au " + date(h.paidUntil()), "n",
+                            ViewBuilder.confirm(b.act("Rendre la maison", "house.leave", "hid", hid), "Rendre « " + h.name() + " » ? Le loyer déjà payé n'est pas remboursé."));
+            }
+        }
         List<LoanManager.Loan> loans = eco.loans.mine(a.id()).join();
         if (!loans.isEmpty()) {
             b.h("Mes prêts");
@@ -515,13 +532,13 @@ public final class UiService {
                 case "RECOVERED" -> "repris " + money(l.repaid()) + (l.loss() > 0 ? " · perte " + money(l.loss()) : "");
                 default -> loanStatus(l.status()) + " · " + money(l.repaid()) + " remboursés";
             };
-            b.line("n°" + l.id() + " · " + l.playerName() + " · " + info + " · risque " + l.riskScore(),
+            b.line("n°" + l.id() + " · " + l.playerName() + hibouTag(l.player().toString()) + " · " + info + " · risque " + l.riskScore(),
                     l.missedDays() > 0 || l.loss() > 0 ? "r" : ("OFFER".equals(l.status()) ? "m" : "n"), btns.toArray(new View.Btn[0]));
         }
         b.button(ViewBuilder.nav("Retour", "company", "id", ids));
         if (closed) { b.button(ViewBuilder.nav("Prêts en cours", "loans", "id", ids)); return b; }
         b.button(ViewBuilder.nav("Prêts terminés", "loans", "id", ids, "closed", "1"));
-        b.field("f_player", "Citoyen (nom RP)", arg(args, "f_player"), 32).field("f_amount", "Montant prêté (écus)", "", 14).field("f_days", "Durée (jours, 1 à " + LoanManager.MAX_DAYS + ")", "14", 3);
+        b.field("f_player", "Citoyen (" + (hibou.available() ? "nom RP ou n° de hibou" : "nom RP") + ")", arg(args, "f_player"), 32).field("f_amount", "Montant prêté (écus)", "", 14).field("f_days", "Durée (jours, 1 à " + LoanManager.MAX_DAYS + ")", "14", 3);
         b.button(b.act("Évaluer le risque", "loan.eval"));
         return b;
     }
@@ -650,6 +667,7 @@ public final class UiService {
         if ("JOU".equals(c.emblem()) && c.status() == CompanyStatus.ACTIVE && (me != null || a.admin()))
             b.button(b.act("Rédaction du journal", "ext.journal", "id", ids)).button(ViewBuilder.nav("Articles du journal", "jou", "id", ids));
         if (AcademyManager.isAcademy(c) && (me != null || a.admin())) b.button(ViewBuilder.nav("Académie", "acad", "id", ids));
+        if (HouseManager.EMBLEM.equalsIgnoreCase(c.emblem() == null ? "" : c.emblem().trim()) && (me != null || a.admin())) b.button(ViewBuilder.nav("Maisons", "houses", "id", ids));
         if (me != null && c.status() == CompanyStatus.ACTIVE)
             b.button(eco.grades.onDuty(a.id(), c.id()).join() ? b.act("Fin de mon service", "shift.end", "id", ids) : b.act("Prendre mon service", "shift.start", "id", ids));
         if ("BAN".equals(c.emblem()) && c.status() == CompanyStatus.ACTIVE) {
@@ -662,6 +680,45 @@ public final class UiService {
                                 + " par pièce (pensez à donner " + money(AcademyCoinManager.STUDENT_PRICE) + " par pièce à l'élève)."));
             }
         }
+        return b;
+    }
+
+    // ------------------------------------------------------------------ maisons (agent immobilier, embleme IMM)
+
+    private ViewBuilder vHouses(Actor a, Map<String, String> args) {
+        long cid = lng(args, "id");
+        String ids = Long.toString(cid);
+        Company c = eco.companies.get(a, cid).join();
+        ViewBuilder b = vb("houses", "Maisons — " + c.name(), args);
+        List<HouseManager.House> hs = eco.houses.forAgency(a, cid).join();
+        long free = hs.stream().filter(h -> "FREE".equals(h.status())).count();
+        b.g(hs.size() + " maison(s) · " + free + " libre(s). Les admins ajoutent les maisons avec /cmaison ; elles apparaissent ici automatiquement.");
+        b.m("Loyer prélevé chaque samedi à 22 h sur le compte du locataire, même hors ligne. Impayé : il perd la maison.");
+        if (hs.isEmpty()) b.m("Aucune maison pour l'instant.");
+        for (HouseManager.House h : hs) {
+            String hid = Long.toString(h.id());
+            String where = h.x1() + " " + h.y1() + " " + h.z1() + " → " + h.x2() + " " + h.y2() + " " + h.z2();
+            switch (h.status()) {
+                case "FREE" -> b.line("n°" + h.id() + " « " + h.name() + " » — libre · " + where, "g", ViewBuilder.nav("Louer", "house_rent", "id", ids, "hid", hid));
+                case "OFFER" -> b.line("n°" + h.id() + " « " + h.name() + " » — offre à " + h.tenantName() + hibouTag(h.tenant().toString()) + " · " + money(h.rent()) + "/semaine", "m",
+                        ViewBuilder.confirm(b.act("Retirer l'offre", "house.end", "hid", hid), "Retirer l'offre pour « " + h.name() + " » ?"));
+                default -> b.line("n°" + h.id() + " « " + h.name() + " » — louée à " + h.tenantName() + hibouTag(h.tenant().toString()) + " · " + money(h.rent()) + "/semaine · payé jusqu'au " + date(h.paidUntil())
+                                + (h.agencyId() != cid ? " · autre agence" : ""), "n",
+                        ViewBuilder.confirm(b.act("Fin de location", "house.end", "hid", hid), "Mettre fin à la location de « " + h.name() + " » ? " + h.tenantName() + " perdra ses droits."));
+            }
+        }
+        b.button(ViewBuilder.nav("Retour", "company", "id", ids));
+        return b;
+    }
+
+    private ViewBuilder vHouseRent(Actor a, Map<String, String> args) {
+        long cid = lng(args, "id");
+        HouseManager.House h = eco.houses.get(a, cid, lng(args, "hid")).join();
+        ViewBuilder b = vb("house_rent", "Louer « " + h.name() + " »", args);
+        b.n("Zone " + h.x1() + " " + h.y1() + " " + h.z1() + " → " + h.x2() + " " + h.y2() + " " + h.z2() + " · porte " + h.doorX() + " " + h.doorY() + " " + h.doorZ());
+        b.m("Le joueur reçoit l'offre (3 jours) et l'accepte dans sa banque : il paie la 1re semaine, puis chaque samedi à 22 h.");
+        b.field("f_player", "Locataire (" + (hibou.available() ? "nom RP ou n° de hibou" : "nom RP") + ")", arg(args, "f_player"), 32).field("f_rent", "Loyer par semaine (écus)", arg(args, "f_rent"), 12);
+        b.button(ViewBuilder.nav("Retour", "houses", "id", Long.toString(cid))).button(b.act("Proposer la location", "house.offer"));
         return b;
     }
 
@@ -2035,10 +2092,23 @@ public final class UiService {
                 eco.savings.openPremium(a, uuid(g, "p"), txId(a, g, action + ":" + g.get("p"))).join();
                 yield "Compte Premium ouvert.";
             }
+            case "house.offer" -> {
+                UUID t = player(a, arg(g, "f_player")).uuid();
+                eco.houses.offer(a, lng(g, "id"), lng(g, "hid"), t, amount(arg(g, "f_rent"))).join();
+                g.put("_go", "houses");
+                yield "Offre envoyée : le joueur doit l'accepter dans sa banque (3 jours).";
+            }
+            case "house.end" -> { eco.houses.end(a, lng(g, "id"), lng(g, "hid")).join(); yield "La maison est de nouveau libre."; }
+            case "house.accept" -> {
+                HouseManager.House h = eco.houses.accept(a, lng(g, "hid")).join();
+                yield "Vous louez « " + h.name() + " » : " + money(h.rent()) + " payés, prochain loyer le " + date(h.paidUntil()) + ".";
+            }
+            case "house.refuse" -> { eco.houses.refuse(a, lng(g, "hid")).join(); yield "Offre refusée."; }
+            case "house.leave" -> { eco.houses.leave(a, lng(g, "hid")).join(); yield "Vous avez rendu la maison."; }
             case "bank.acadcoins" -> academyCoinBuyback(a, g);
             case "loan.eval" -> {
                 if (!arg(g, "f_player").isBlank()) g.put("p", player(a, arg(g, "f_player")).uuid().toString());
-                if (arg(g, "p").isBlank()) throw new EconomyException("BAD_TARGET", "Indiquez le citoyen (nom RP).");
+                if (arg(g, "p").isBlank()) throw new EconomyException("BAD_TARGET", "Indiquez le citoyen (nom RP" + (hibou.available() ? " ou n° de hibou" : "") + ").");
                 g.put("amt", Long.toString(amount(arg(g, "f_amount"))));
                 g.put("days", Integer.toString(days(arg(g, "f_days"))));
                 g.put("_go", "loan_new");

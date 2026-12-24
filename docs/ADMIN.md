@@ -143,6 +143,15 @@ Un coffre ordinaire marqué au nom d'une entreprise : seuls ses membres (patron,
 - L'élève apporte ses pièces à la banque. Le banquier les lui paie **20 écus** la pièce (virement ou pièces), puis clique sur **« Racheter les pièces académiques »** sur la fiche de la banque : toutes les pièces de son inventaire sont retirées et la banque reçoit **22 écus par pièce** (argent créé par le serveur), soit 2 écus de bénéfice par pièce.
 - Le bouton est réservé aux membres de la banque qui ont le droit « Ouvrir les comptes » ou « Gérer les finances ». Il ne marche qu'en jeu (il faut l'inventaire du banquier).
 
+## Agent immobilier : maisons à louer (emblème IMM)
+
+1. **Admin** : `/cmaison baton` donne le bâton d'arpenteur. Clic gauche = coin 1, clic droit = coin 2, accroupi + clic droit sur la porte = porte. Puis `/cmaison creer <nom>`. La maison apparaît aussitôt dans le bouton **Maisons** de toutes les agences immobilières. `/cmaison liste`, `/cmaison supprimer <n°>`.
+2. **Agent** : *Maisons → Louer* : nom RP du locataire et loyer par semaine. Le joueur accepte dans *Ma banque* (offre valable 3 jours) et paie tout de suite la 1re semaine (jusqu'au samedi 22 h suivant, au moins 24 h).
+3. **Chaque samedi à 22 h** (heure du royaume), le loyer est prélevé sur le compte du locataire au profit de l'agence, même s'il n'est pas connecté. S'il n'a pas assez : il perd ses droits, la maison redevient libre.
+4. **Droits** : seuls le locataire, les agents immobiliers (pour faire visiter) et les admins ouvrent la porte. Dans la zone, seul le locataire pose des blocs, même si WorldGuard l'interdit ; il ne casse que les blocs qu'il a posés, jamais la bâtisse de la maison. Quand il part, ce qu'il a posé reste et fait partie de la maison.
+
+**Avec Hibou Postal** : partout où l'on désigne un joueur (prêts, locations, recrutement, virements, factures), on peut écrire son **nom RP ou son numéro de hibou**. Les avis importants des maisons (offre, loyer payé, impayé), des prêts (offre, échéance manquée, reprise) et des grades arrivent aussi en **lettre scellée par hibou** (en main, dans la boîte aux lettres, ou à la connexion), en plus du message dans le chat.
+
 ## Banque : prêts aux joueurs
 
 Bouton **Prêts** sur la fiche de l'entreprise banque (emblème BAN), visible avec le droit « Ouvrir les comptes » ou « Gérer les finances ».

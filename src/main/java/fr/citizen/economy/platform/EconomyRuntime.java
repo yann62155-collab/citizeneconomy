@@ -1,5 +1,7 @@
 package fr.citizen.economy.platform;
 
+import java.util.concurrent.CompletableFuture;
+
 import fr.citizen.economy.CitizenEconomy;
 import fr.citizen.economy.persistence.Database;
 import fr.citizen.economy.service.Economy;
@@ -33,12 +35,18 @@ public final class EconomyRuntime {
     private volatile boolean censusBusy;
     private volatile boolean loansBusy;
     private volatile boolean coinsBusy;
+    private volatile boolean housesBusy;
+    private volatile boolean owlBusy;
+    private final fr.citizen.economy.ui.HibouDirectory hibou;
+    /** Avis envoyes aussi en lettre scellee par hibou. */
+    private static final List<String> OWL_TYPES = List.of("HOUSE", "LOAN", "GRADE");
 
     private EconomyRuntime(MinecraftServer server, Database db) {
         this.server = server;
         this.db = db;
         this.economy = new Economy(db, CitizenEconomy.LOGGER::info);
-        this.ui = new UiService(economy, new NeoForgeCash(server), System::currentTimeMillis, HibouBridge.create(server), new ChatBroadcaster(server), new BlockCatalog());
+        this.hibou = HibouBridge.create(server);
+        this.ui = new UiService(economy, new NeoForgeCash(server), System::currentTimeMillis, hibou, new ChatBroadcaster(server), new BlockCatalog());
         this.executor = Executors.newFixedThreadPool(2, r -> {
             Thread t = new Thread(r, "CitizenEconomy-worker");
             t.setDaemon(true);
@@ -196,6 +204,29 @@ public final class EconomyRuntime {
                 finally { chestBusy = false; }
             });
         }
+        if ((ticks == 40 || ticks % 100 == 30) && !housesBusy) { // maisons : zones, locataires, agents (toutes les 5 secondes)
+            refreshHouses();
+        }
+        if (ticks % 200 == 110 && !owlBusy && hibou instanceof HibouBridge owl) { // courrier officiel par hibou (maisons, prets, grades)
+            owlBusy = true;
+            executor.execute(() -> {
+                try {
+                    List<fr.citizen.economy.service.NotificationManager.OwlNotif> list = economy.notifications.owlPending(OWL_TYPES, 20).join();
+                    if (list.isEmpty()) return;
+                    List<Long> sent = CompletableFuture.supplyAsync(() -> {
+                        List<Long> ok = new java.util.ArrayList<>();
+                        for (var n : list) {
+                            String from = switch (n.type()) { case "HOUSE" -> "Agence immobilière"; case "LOAN" -> "Banque du royaume"; default -> "Votre entreprise"; };
+                            String title = switch (n.type()) { case "HOUSE" -> "Votre maison"; case "LOAN" -> "Votre prêt"; default -> "Votre grade"; };
+                            if (owl.sendLetter(n.player(), from, title, n.message())) ok.add(n.id());
+                        }
+                        return ok;
+                    }, server).join();
+                    if (!sent.isEmpty()) economy.notifications.markOwled(sent).join();
+                } catch (Throwable t) { CitizenEconomy.LOGGER.warn("Courrier par hibou : {}", t.toString()); }
+                finally { owlBusy = false; }
+            });
+        }
         if (ticks % 1200 == 600 && !coinsBusy) { // pieces academiques : une minute de jeu de plus pour les eleves connectes
             java.util.List<java.util.UUID> online = server.getPlayerList().getPlayers().stream().map(net.minecraft.world.entity.Entity::getUUID).toList();
             if (!online.isEmpty()) {
@@ -264,6 +295,17 @@ public final class EconomyRuntime {
             });
             economy.notifications.markDelivered(list.stream().map(NotificationManager.Notif::id).toList()).join();
         }
+    }
+
+    /** Relit les maisons (zones, locataires, blocs poses) pour la protection en jeu. */
+    public void refreshHouses() {
+        if (housesBusy) return;
+        housesBusy = true;
+        executor.execute(() -> {
+            try { HouseEvents.refresh(this); }
+            catch (Throwable t) { CitizenEconomy.LOGGER.error("Maisons : lecture impossible", t); }
+            finally { housesBusy = false; }
+        });
     }
 
     /** Deconnexion : fin de service automatique dans toutes ses entreprises. */

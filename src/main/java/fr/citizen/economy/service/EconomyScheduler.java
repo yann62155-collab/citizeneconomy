@@ -25,6 +25,7 @@ public final class EconomyScheduler {
     private final NotificationManager notifications;
     private final SavingsManager savings;
     private LoanManager loans;
+    private HouseManager houses;
     private final LongSupplier clock;
     private final Consumer<String> log;
 
@@ -42,12 +43,16 @@ public final class EconomyScheduler {
     /** Prets de la banque : echeances prelevees chaque jour. */
     public void loans(LoanManager l) { this.loans = l; }
 
+    /** Maisons : loyers preleves chaque samedi a 22 h. */
+    public void houses(HouseManager h) { this.houses = h; }
+
     /** Execute toutes les taches ; bloquant (a appeler depuis un thread de travail, jamais le thread serveur). */
     public void tick() {
         run("clôture fiscale", () -> tax.closePeriods().join());
         run("paie", this::payrollStep);
         if (savings != null) run("intérêts du Livret A", () -> savings.accrue(clock.getAsLong()).join());
         if (loans != null) run("échéances des prêts", () -> loans.collect(clock.getAsLong()).join());
+        if (houses != null) run("loyers des maisons", () -> houses.collect(clock.getAsLong()).join());
         run("factures en retard", () -> invoices.markOverdue().join());
         run("sauvegarde", this::backupStep);
     }
