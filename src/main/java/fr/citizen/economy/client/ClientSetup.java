@@ -25,6 +25,7 @@ public final class ClientSetup {
         modBus.addListener((RegisterKeyMappingsEvent e) -> e.register(OPEN_KEY));
         modBus.addListener(AnnouncementHud::register);
         modBus.addListener(HouseHud::register);
+        modBus.addListener(RobeRender::register);
         Network.clientHouseHandler = p -> Minecraft.getInstance().execute(() -> HouseHud.push(p));
         Network.clientHudHandler = p -> Minecraft.getInstance().execute(() -> AnnouncementHud.push(p));
         NeoForge.EVENT_BUS.addListener((ClientTickEvent.Post e) -> {

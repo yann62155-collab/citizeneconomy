@@ -7,5 +7,13 @@
   "item.citizeneconomy.coin_platinum": "Pièce de platine (1000 écus)",
   "itemGroup.citizeneconomy": "Citizen Economy",
   "key.citizeneconomy.open": "Ouvrir le menu économique",
-  "key.categories.citizeneconomy": "Citizen Economy"
+  "key.categories.citizeneconomy": "Citizen Economy",
+  "item.citizeneconomy.robe_academie_grise": "Robe d'élève de l'Académie",
+  "item.citizeneconomy.robe_academie_grise.desc": "Sans maison",
+  "item.citizeneconomy.robe_academie_renard": "Robe de la Maison du Renard Ardent",
+  "item.citizeneconomy.robe_academie_renard.desc": "Le courage",
+  "item.citizeneconomy.robe_academie_hibou": "Robe de la Maison du Hibou Lunaire",
+  "item.citizeneconomy.robe_academie_hibou.desc": "Le savoir",
+  "item.citizeneconomy.robe_academie_cerf": "Robe de la Maison du Cerf d'Ambre",
+  "item.citizeneconomy.robe_academie_cerf.desc": "La loyauté"
 }

@@ -192,3 +192,11 @@ Une entreprise active à l'emblème `ACA` est une Académie. Tous ses employés 
 - **Points de maison** : donnés ou retirés par les professeurs avec une raison, pour un ou plusieurs élèves. Chaque maison concernée reçoit le montant une fois ; chaque élève cité le voit dans son suivi. L'annonce part dans le chat et dans un bandeau en haut de l'écran de tous les joueurs (sous « Le saviez-vous ? »), avec une sonnette.
 - **Parchemins** : `/professeur <élève> [nombre]` ou le bouton « Parchemins ». L'élève doit être connecté et Citizen Compétences installé : il dépose ses parchemins dans son panneau de compétences, 100 parchemins = 1 point de compétence.
 - **Historique** : toutes les actions des professeurs (points, parchemins, maisons, élèves).
+
+## Robes de l'Académie
+
+- Un élève ajouté à l'Académie reçoit une **robe grise** (sans maison). Elle se met à la place du plastron si celui-ci est libre, sinon elle va dans l'inventaire.
+- Quand on lui donne une maison, la robe grise est retirée de son inventaire et remplacée par celle de la maison : **Renard Ardent** (rouge), **Hibou Lunaire** (bleue), **Cerf d'Ambre** (orange). La robe est choisie d'après le nom de la maison, ou à défaut sa couleur (rouge, bleu, orange) ; sinon elle reste grise.
+- Un joueur déconnecté reçoit sa robe à sa prochaine connexion. L'élève garde sa robe en quittant l'Académie.
+- Les robes ne protègent pas et couvrent tout le corps, jusqu'aux pieds. Ce sont de nouveaux objets : le serveur **et** les joueurs doivent avoir Citizen Economy 0.4.4.
+- Avec Citizen Métiers 1.15.0 ou plus, les élèves peuvent exercer **tous les métiers**.

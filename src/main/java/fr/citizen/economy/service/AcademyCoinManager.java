@@ -52,7 +52,7 @@ public final class AcademyCoinManager {
         });
     }
 
-    static boolean isStudent(Connection c, UUID p) throws SQLException {
+    public static boolean isStudent(Connection c, UUID p) throws SQLException {
         return Sql.exists(c, "SELECT 1 FROM academy_students s JOIN companies co ON co.id = s.company_id "
                 + "WHERE s.player_uuid = ? AND s.removed_at IS NULL AND co.status = 'ACTIVE' AND UPPER(TRIM(co.emblem)) = 'ACA'", p.toString());
     }

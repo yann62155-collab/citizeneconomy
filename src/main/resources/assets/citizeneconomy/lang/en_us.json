@@ -7,5 +7,13 @@
   "item.citizeneconomy.coin_platinum": "Platinum Coin (1000 écus)",
   "itemGroup.citizeneconomy": "Citizen Economy",
   "key.citizeneconomy.open": "Open the economy menu",
-  "key.categories.citizeneconomy": "Citizen Economy"
+  "key.categories.citizeneconomy": "Citizen Economy",
+  "item.citizeneconomy.robe_academie_grise": "Academy Student Robe",
+  "item.citizeneconomy.robe_academie_grise.desc": "No house",
+  "item.citizeneconomy.robe_academie_renard": "Robe of the House of the Blazing Fox",
+  "item.citizeneconomy.robe_academie_renard.desc": "Courage",
+  "item.citizeneconomy.robe_academie_hibou": "Robe of the House of the Lunar Owl",
+  "item.citizeneconomy.robe_academie_hibou.desc": "Knowledge",
+  "item.citizeneconomy.robe_academie_cerf": "Robe of the House of the Amber Stag",
+  "item.citizeneconomy.robe_academie_cerf.desc": "Loyalty"
 }

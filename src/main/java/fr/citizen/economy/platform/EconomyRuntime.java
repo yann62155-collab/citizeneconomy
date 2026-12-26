@@ -1,5 +1,7 @@
 package fr.citizen.economy.platform;
 
+import fr.citizen.economy.service.AcademyManager;
+
 import java.util.concurrent.CompletableFuture;
 
 import fr.citizen.economy.CitizenEconomy;
@@ -35,6 +37,7 @@ public final class EconomyRuntime {
     private volatile boolean censusBusy;
     private volatile boolean loansBusy;
     private volatile boolean coinsBusy;
+    private volatile boolean robesBusy;
     private volatile boolean housesBusy;
     private volatile boolean owlBusy;
     private final fr.citizen.economy.ui.HibouDirectory hibou;
@@ -104,6 +107,36 @@ public final class EconomyRuntime {
     public Database db() { return db; }
 
     /** Thread serveur : une piece academique par heure de jeu (inventaire plein : elle tombe au sol). */
+    /** Retire les autres robes de l'Academie du joueur et lui remet la robe voulue (portee si le plastron est libre). */
+    private void giveRobes(java.util.Map<java.util.UUID, String> todo) {
+        for (java.util.Map.Entry<java.util.UUID, String> e : todo.entrySet()) {
+            net.minecraft.server.level.ServerPlayer p = server.getPlayerList().getPlayer(e.getKey());
+            RobeItem wanted = ModItems.robe(e.getValue());
+            if (p == null || wanted == null) continue;
+            net.minecraft.world.entity.player.Inventory inv = p.getInventory();
+            boolean has = false;
+            for (int i = 0; i < inv.getContainerSize(); i++) {
+                net.minecraft.world.item.ItemStack st = inv.getItem(i);
+                if (!(st.getItem() instanceof RobeItem r)) continue;
+                if (r == wanted && !has) has = true;
+                else inv.setItem(i, net.minecraft.world.item.ItemStack.EMPTY);
+            }
+            if (!has) {
+                net.minecraft.world.item.ItemStack robe = new net.minecraft.world.item.ItemStack(wanted);
+                if (p.getItemBySlot(net.minecraft.world.entity.EquipmentSlot.CHEST).isEmpty())
+                    p.setItemSlot(net.minecraft.world.entity.EquipmentSlot.CHEST, robe);
+                else if (!inv.add(robe) && !robe.isEmpty()) p.drop(robe, false);
+                String msg = AcademyManager.ROBE_GRISE.equals(e.getValue())
+                        ? "⚜ Bienvenue à l'Académie ! Voici votre robe d'élève."
+                        : "⚜ Votre robe grise est remplacée par la robe de votre maison.";
+                p.sendSystemMessage(net.minecraft.network.chat.Component.literal(msg).withStyle(net.minecraft.ChatFormatting.GOLD));
+            }
+            inv.setChanged();
+            String robe = e.getValue();
+            executor.execute(() -> economy.academy.robeGiven(p.getUUID(), robe).join());
+        }
+    }
+
     private void giveAcademyCoins(java.util.List<java.util.UUID> earned) {
         for (java.util.UUID id : earned) {
             net.minecraft.server.level.ServerPlayer p = server.getPlayerList().getPlayer(id);
@@ -237,6 +270,19 @@ public final class EconomyRuntime {
                         if (!earned.isEmpty()) server.execute(() -> giveAcademyCoins(earned));
                     } catch (Throwable t) { CitizenEconomy.LOGGER.error("Pièces académiques", t); }
                     finally { coinsBusy = false; }
+                });
+            }
+        }
+        if (ticks % 100 == 75 && !robesBusy) { // robes de l'Academie a remettre aux joueurs connectes
+            java.util.List<java.util.UUID> online = server.getPlayerList().getPlayers().stream().map(net.minecraft.world.entity.Entity::getUUID).toList();
+            if (!online.isEmpty()) {
+                robesBusy = true;
+                executor.execute(() -> {
+                    try {
+                        java.util.Map<java.util.UUID, String> todo = economy.academy.pendingRobes(online).join();
+                        if (!todo.isEmpty()) server.execute(() -> giveRobes(todo));
+                    } catch (Throwable t) { CitizenEconomy.LOGGER.error("Robes de l'Académie", t); }
+                    finally { robesBusy = false; }
                 });
             }
         }

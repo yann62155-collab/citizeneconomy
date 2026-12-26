@@ -172,6 +172,9 @@ public final class AcademyManager {
             Sql.insert(c, "INSERT INTO academy_students(company_id,player_uuid,points,parchemins,added_by,added_at) VALUES (?,?,0,0,?,?)",
                     companyId, player, a.id().toString(), now);
             log(c, companyId, null, player, a, "STUDENT_ADDED", 0, "", now);
+            // robe grise a l'entree ; un ancien eleve garde la robe qu'il a deja
+            Sql.update(c, "INSERT INTO academy_robes(player_uuid,wanted,given,updated_at) VALUES (?,?,NULL,?) ON CONFLICT(player_uuid) DO NOTHING",
+                    player, ROBE_GRISE, now);
             Records.notify(c, player, "ACADEMY", "Vous êtes maintenant élève de « " + co.name() + " ».", now);
             return null;
         });
@@ -193,12 +196,66 @@ public final class AcademyManager {
             professor(c, a, companyId);
             Student s = student(c, companyId, player);
             String label = "aucune";
-            if (houseId != null) label = house(c, companyId, houseId).name();
             long now = System.currentTimeMillis();
+            if (houseId != null) {
+                House h = house(c, companyId, houseId);
+                label = h.name();
+                // la robe grise (ou celle d'une autre maison) est remplacee par celle de la nouvelle maison
+                Sql.update(c, "INSERT INTO academy_robes(player_uuid,wanted,given,updated_at) VALUES (?,?,NULL,?) "
+                        + "ON CONFLICT(player_uuid) DO UPDATE SET wanted=excluded.wanted, updated_at=excluded.updated_at",
+                        player, robeFor(h.name(), h.color()), now);
+            }
             Sql.update(c, "UPDATE academy_students SET house_id=? WHERE id=?", houseId, s.id());
             log(c, companyId, houseId, player, a, "STUDENT_HOUSE", 0, label, now);
             if (houseId != null) Records.notify(c, player, "ACADEMY", "Vous rejoignez la maison « " + label + " ».", now);
             return label;
+        });
+    }
+
+    // ------------------------------------------------------------------ robes
+
+    public static final String ROBE_GRISE = "grise", ROBE_RENARD = "renard", ROBE_HIBOU = "hibou", ROBE_CERF = "cerf";
+    public static final List<String> ROBES = List.of(ROBE_GRISE, ROBE_RENARD, ROBE_HIBOU, ROBE_CERF);
+
+    /**
+     * Robe d'une maison : d'apres son nom (Renard Ardent, Hibou Lunaire, Cerf d'Ambre),
+     * sinon d'apres sa couleur (rouge, bleu, orange), sinon grise.
+     */
+    public static String robeFor(String houseName, String color) {
+        String n = houseName == null ? "" : houseName.toLowerCase(Locale.ROOT);
+        if (n.contains("renard")) return ROBE_RENARD;
+        if (n.contains("hibou")) return ROBE_HIBOU;
+        if (n.contains("cerf")) return ROBE_CERF;
+        try {
+            String hex = color == null ? "" : color.trim().replace("#", "");
+            int rgb = Integer.parseInt(hex, 16);
+            float[] hsb = java.awt.Color.RGBtoHSB((rgb >> 16) & 255, (rgb >> 8) & 255, rgb & 255, null);
+            if (hsb[1] < 0.25f) return ROBE_GRISE;
+            float deg = hsb[0] * 360f;
+            if (deg < 18 || deg >= 330) return ROBE_RENARD;
+            if (deg < 50) return ROBE_CERF;
+            if (deg >= 180 && deg < 265) return ROBE_HIBOU;
+        } catch (RuntimeException ignored) { }
+        return ROBE_GRISE;
+    }
+
+    /** Robes a remettre aux joueurs connectes : joueur -> robe voulue (differente de la derniere remise). */
+    public CompletableFuture<Map<UUID, String>> pendingRobes(Collection<UUID> online) {
+        return db.read(c -> {
+            Map<UUID, String> out = new LinkedHashMap<>();
+            for (UUID id : online) {
+                Sql.one(c, "SELECT wanted FROM academy_robes WHERE player_uuid=? AND (given IS NULL OR given <> wanted)",
+                        rs -> rs.getString(1), id).ifPresent(w -> out.put(id, w));
+            }
+            return out;
+        });
+    }
+
+    /** La robe a ete remise (les autres robes de l'Academie ont ete retirees de l'inventaire). */
+    public CompletableFuture<Void> robeGiven(UUID player, String robe) {
+        return db.write(c -> {
+            Sql.update(c, "UPDATE academy_robes SET given=?, updated_at=? WHERE player_uuid=?", robe, System.currentTimeMillis(), player);
+            return null;
         });
     }
 

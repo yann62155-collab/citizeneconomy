@@ -59,6 +59,11 @@ public final class Entreprises {
         return rt().db().read(c -> fr.citizen.economy.service.GradeManager.forPlayer(c, player)).join();
     }
 
+    /** Élève d'une Académie active : Citizen Métiers le laisse exercer tous les métiers. */
+    public static boolean estEleve(UUID player) {
+        return rt().db().read(c -> fr.citizen.economy.service.AcademyCoinManager.isStudent(c, player)).join();
+    }
+
     /** Toutes les entreprises actives d'un emblème : lignes { id, nom, matricule }. */
     public static List<String[]> parEmbleme(String emblem) {
         return rt().db().read(c -> {
